@@ -49,7 +49,7 @@ export function Home() {
               </span>
             </h1>
             <p className="mt-6 max-w-md text-[15px] leading-relaxed text-mist">
-              Chain Revival is a tactical, team-driven <span className="text-olive">WWII RTS</span> rebuilt for today’s players—and a new generation ready to <span className="text-olive">take command</span>.
+              The same <span className="text-olive">Chain of Command</span> you loved before, revived for a new generation to enjoy.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-6">
               <Link to="/download" className="btn-signal px-5 py-3.5">
