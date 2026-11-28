@@ -22,6 +22,7 @@ interface AuthState {
   signIn: (email: string, password: string) => Promise<{ error: string | null }>
   signUp: (email: string, password: string, displayName: string) => Promise<{ error: string | null }>
   signOut: () => Promise<void>
+  recoveryPending: boolean
 }
 
 const AuthContext = createContext<AuthState | null>(null)
@@ -31,6 +32,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [loading, setLoading] = useState(true)
+  const [recoveryPending, setRecoveryPending] = useState(
+    () => window.location.hash.includes('type=recovery'),
+  )
 
   async function fetchProfile(userId: string) {
     const { data } = await supabase
@@ -64,7 +68,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false)
     })
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, s) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, s) => {
+      if (event === 'PASSWORD_RECOVERY') setRecoveryPending(true)
       setSession(s)
       setUser(s?.user ?? null)
       if (s?.user) {
@@ -97,7 +102,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext value={{ user, session, profile, loading, signIn, signUp, signOut }}>
+    <AuthContext value={{ user, session, profile, loading, signIn, signUp, signOut, recoveryPending }}>
       {children}
     </AuthContext>
   )

@@ -20,6 +20,7 @@ config/windows_native_icon="res://assets/ui/app_icon.ico"
 
 AudioManager="*res://scenes/audio_manager.tscn"
 GameLog="*res://scripts/core/game_log.gd"
+SupabaseAuth="*res://scripts/network/supabase_auth.gd"
 GameModeManager="*res://scripts/core/game_mode_manager.gd"
 PlayerSides="*res://scripts/network/player_side_manager.gd"
 CommandRouter="*res://scripts/core/command_router.gd"
