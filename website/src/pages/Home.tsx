@@ -34,18 +34,22 @@ export function Home() {
       <section className="mx-auto flex min-h-[calc(100dvh-4.5rem)] max-w-[1240px] flex-col px-6 pb-8 pt-6 lg:px-10 lg:pt-10">
         <div className="grid flex-1 items-center gap-10 lg:grid-cols-2 lg:gap-14">
           <div className="min-w-0">
-            <p className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.22em] text-cream/80">
-              <span className="h-px w-8 bg-cream/55" />
+            <p className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.22em] text-olive">
+              <span className="h-px w-8 bg-olive" />
               Reviving a legend.
             </p>
-            <h1 className="font-display mt-5 text-[clamp(3.4rem,5.5vw,6.25rem)] leading-[0.84] text-cream">
-              <span className="block">A classic</span>
-              <span className="block">battlefield.</span>
-              <span className="block">A new</span>
-              <span className="block">beginning.</span>
+            <h1 className="font-display mt-5 text-[clamp(3.5rem,5.7vw,6.5rem)] leading-[0.9]">
+              <span className="hero-solid block">
+                <span className="block">A classic</span>
+                <span className="block">battlefield.</span>
+              </span>
+              <span className="hero-hollow mt-[0.32em] block">
+                <span className="block">A new</span>
+                <span className="block">beginning.</span>
+              </span>
             </h1>
             <p className="mt-6 max-w-md text-[15px] leading-relaxed text-mist">
-              Chain Revival is a tactical, team-driven WWII RTS rebuilt for today’s players—and a new generation ready to take command.
+              Chain Revival is a tactical, team-driven <span className="text-olive">WWII RTS</span> rebuilt for today’s players—and a new generation ready to <span className="text-olive">take command</span>.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-6">
               <Link to="/download" className="btn-signal px-5 py-3.5">
@@ -59,38 +63,27 @@ export function Home() {
           </div>
 
           <figure className="min-w-0">
-            <a
-              href={YOUTUBE_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="block border border-cream/15 bg-black shadow-[0_24px_80px_rgba(0,0,0,0.45)]"
-            >
-              {YOUTUBE_VIDEO_ID ? (
-                <iframe
-                  className="aspect-video w-full"
-                  src={`https://www.youtube.com/embed/${YOUTUBE_VIDEO_ID}`}
-                  title={VIDEO_TITLE}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                />
-              ) : (
-                <img
-                  src="/farm-fight-still.jpg"
-                  alt={VIDEO_TITLE}
-                  className="h-auto w-full"
-                />
-              )}
-            </a>
-            <figcaption className="mt-2 flex items-center justify-between text-[10px] font-medium uppercase tracking-[0.16em] text-mist">
-              <span>Real gameplay footage</span>
-              <span>Chain Revival</span>
+            <div className="border border-olive/30 bg-black shadow-[0_24px_80px_rgba(0,0,0,0.45)]">
+              <iframe
+                className="aspect-video w-full"
+                src={`https://www.youtube-nocookie.com/embed/${YOUTUBE_VIDEO_ID}`}
+                title={VIDEO_TITLE}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allowFullScreen
+              />
+            </div>
+            <figcaption className="mt-2 flex items-center justify-between text-[10px] font-medium uppercase tracking-[0.16em]">
+              <a href={YOUTUBE_URL} target="_blank" rel="noreferrer" className="text-olive hover:text-cream">
+                Real gameplay footage
+              </a>
+              <span className="text-mist">Chain Revival</span>
             </figcaption>
           </figure>
         </div>
 
         <p className="mt-10 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] uppercase tracking-[0.16em] text-mist">
-          <span className="inline-flex items-center gap-2 text-cream/80">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#8fbf4a]" />
+          <span className="inline-flex items-center gap-2 text-olive">
+            <span className="h-1.5 w-1.5 rounded-full bg-olive" />
             Development active.
           </span>
           <span className="normal-case tracking-normal">Built transparently with the community.</span>
@@ -99,7 +92,7 @@ export function Home() {
 
       <section id="gameplay" className="border-t border-cream/10">
         <div className="mx-auto max-w-[1240px] px-6 py-20 lg:px-10 lg:py-28">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-mist">Gameplay</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-olive">Gameplay</p>
           <h2 className="font-display mt-3 text-6xl leading-none text-cream sm:text-7xl">Built for tactical players.</h2>
           <div className="mt-12 grid gap-px bg-cream/10 sm:grid-cols-2">
             {features.map(feature => (

@@ -43,8 +43,8 @@ export function Download() {
     <div>
       <section className="mx-auto grid min-h-[calc(100dvh-4.5rem)] max-w-[1180px] items-center gap-14 px-6 py-16 lg:grid-cols-[minmax(0,1fr)_minmax(280px,420px)] lg:px-10 lg:py-20">
         <div className="min-w-0">
-          <p className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.2em] text-cream/80">
-            <span className="h-px w-8 bg-cream/55" />
+          <p className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.2em] text-olive">
+            <span className="h-px w-8 bg-olive" />
             Public beta // Windows PC
           </p>
           <h1 className="font-display mt-5 text-[clamp(3.5rem,5.2vw,5.75rem)] leading-[0.86]">
@@ -54,7 +54,7 @@ export function Download() {
           <p className="mt-6 max-w-xl text-[15px] leading-relaxed text-cream/80">
             The Chain Revival beta is ready for deployment. Download the latest Windows build, join a match, and help us shape the next phase of development.
           </p>
-          <p className="mt-8 max-w-xl border-l border-cream/25 pl-4 text-sm leading-relaxed text-mist">
+          <p className="mt-8 max-w-xl border-l border-olive/50 pl-4 text-sm leading-relaxed text-mist">
             This is an active beta. Features may change, progress may reset, and you may encounter bugs along the way.
           </p>
           <p className="mt-8 text-xs tracking-wide text-mist">

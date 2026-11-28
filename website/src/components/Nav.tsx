@@ -24,7 +24,7 @@ export function Nav({ user, profile, onSignOut }: NavProps) {
   const textLinkActive = 'text-[12px] font-semibold uppercase tracking-[0.16em] text-cream'
 
   return (
-    <header className="sticky top-0 z-50 bg-field/85 backdrop-blur-md">
+    <header className="sticky top-0 z-50 bg-black/25 backdrop-blur-md">
       <div className="mx-auto flex h-[4.5rem] max-w-[1240px] items-center justify-between gap-6 px-6 lg:px-10">
         <Link to="/" aria-label="Chain Revival home">
           <Logo />

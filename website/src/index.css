@@ -50,13 +50,27 @@
 
 html {
   scroll-behavior: smooth;
-  background: var(--color-field);
+  background: #050605;
 }
 
 body {
   min-height: 100dvh;
-  background: var(--color-field);
+  background-color: #050605;
+  background-image: linear-gradient(90deg, #050605 0%, #10140f 42%, #1c3218 100%);
+  background-attachment: fixed;
   color: var(--color-cream);
+}
+
+.hero-solid {
+  color: #f4f1e6;
+  -webkit-text-stroke: 0.018em #f4f1e6;
+  paint-order: stroke fill;
+}
+
+.hero-hollow {
+  color: #070807;
+  -webkit-text-stroke: 0.028em #f4f1e6;
+  paint-order: stroke fill;
 }
 
 ::selection {
