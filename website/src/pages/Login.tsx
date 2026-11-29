@@ -1,6 +1,7 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { useAuth } from '../hooks/AuthProvider'
 
 interface LoginProps {
   onSignIn: (email: string, password: string) => Promise<{ error: string | null }>
@@ -9,7 +10,10 @@ interface LoginProps {
 }
 
 export function Login({ onSignIn, onSignUp, registrationEnabled }: LoginProps) {
-  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>('signin')
+  const [searchParams] = useSearchParams()
+  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot' | 'recovery'>(
+    searchParams.get('mode') === 'signup' ? 'signup' : 'signin',
+  )
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [displayName, setDisplayName] = useState('')
@@ -17,6 +21,11 @@ export function Login({ onSignIn, onSignUp, registrationEnabled }: LoginProps) {
   const [success, setSuccess] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
+  const { recoveryPending } = useAuth()
+
+  useEffect(() => {
+    if (recoveryPending) setMode('recovery')
+  }, [recoveryPending])
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -33,6 +42,19 @@ export function Login({ onSignIn, onSignUp, registrationEnabled }: LoginProps) {
         setError(resetError.message)
       } else {
         setSuccess('Password reset email sent. Check your inbox.')
+      }
+      return
+    }
+
+    if (mode === 'recovery') {
+      const { error: updateError } = await supabase.auth.updateUser({ password })
+      setLoading(false)
+      if (updateError) {
+        setError(updateError.message)
+      } else {
+        setSuccess('Password updated. You can sign in with it now.')
+        setMode('signin')
+        setPassword('')
       }
       return
     }
@@ -61,11 +83,11 @@ export function Login({ onSignIn, onSignUp, registrationEnabled }: LoginProps) {
     <div className="min-h-[calc(100vh-8rem)] flex items-center justify-center px-4">
       <div className="w-full max-w-md">
         <h1 className="text-3xl font-bold text-center mb-8">
-          {mode === 'forgot' ? 'Reset Password' : mode === 'signin' ? 'Sign In' : 'Create Account'}
+          {mode === 'recovery' ? 'Choose a New Password' : mode === 'forgot' ? 'Reset Password' : mode === 'signin' ? 'Sign In' : 'Create Account'}
         </h1>
 
         <div className="bg-slate-800/60 border border-slate-700/50 rounded-xl p-6">
-          {mode === 'forgot' ? (
+          {mode === 'forgot' || mode === 'recovery' ? (
             <button
               onClick={() => { setMode('signin'); setError(null); setSuccess(null) }}
               className="text-sm text-sky-400 hover:text-sky-300 mb-6 block"
@@ -115,6 +137,7 @@ export function Login({ onSignIn, onSignUp, registrationEnabled }: LoginProps) {
               </div>
             )}
 
+            {mode !== 'recovery' && (
             <div>
               <label className="block text-sm text-slate-400 mb-1">Email</label>
               <input
@@ -126,10 +149,11 @@ export function Login({ onSignIn, onSignUp, registrationEnabled }: LoginProps) {
                 required
               />
             </div>
+            )}
 
             {mode !== 'forgot' && (
               <div>
-                <label className="block text-sm text-slate-400 mb-1">Password</label>
+                <label className="block text-sm text-slate-400 mb-1">{mode === 'recovery' ? 'New password' : 'Password'}</label>
                 <input
                   type="password"
                   value={password}
@@ -169,7 +193,7 @@ export function Login({ onSignIn, onSignUp, registrationEnabled }: LoginProps) {
               disabled={loading || (mode === 'signup' && !registrationEnabled)}
               className="w-full py-2.5 bg-sky-600 hover:bg-sky-500 disabled:bg-slate-700 disabled:text-slate-500 text-white font-semibold rounded-lg transition-colors"
             >
-              {loading ? 'Please wait...' : mode === 'forgot' ? 'Send Reset Link' : mode === 'signin' ? 'Sign In' : 'Create Account'}
+              {loading ? 'Please wait...' : mode === 'recovery' ? 'Update Password' : mode === 'forgot' ? 'Send Reset Link' : mode === 'signin' ? 'Sign In' : 'Create Account'}
             </button>
           </form>
         </div>

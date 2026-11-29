@@ -1,6 +1,8 @@
 import { Link, useLocation } from 'react-router-dom'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSiteSettings } from '../hooks/useSiteSettings'
+import { DISCORD_URL } from '../lib/brand'
+import { Logo } from './Logo'
 
 interface NavProps {
   user: { id: string; email?: string } | null
@@ -12,137 +14,152 @@ export function Nav({ user, profile, onSignOut }: NavProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const location = useLocation()
   const { settings } = useSiteSettings()
+  const onHome = location.pathname === '/'
 
-  const links = [
-    { to: '/', label: 'Home', always: true },
-    { to: '/news', label: 'News', always: false, setting: 'announcements_enabled' as const },
-    { to: '/leaderboard', label: 'Leaderboard', always: false, setting: 'leaderboard_enabled' as const },
-    { to: '/regiments', label: 'Regiments', always: false, setting: 'regiments_enabled' as const },
-    { to: '/download', label: 'Download', always: false, setting: 'download_enabled' as const },
-    { to: '/bugs', label: 'Bug Report', always: false, setting: 'bugreports_enabled' as const, auth: true },
-    { to: '/feedback', label: 'Feedback', always: false, setting: 'feedback_enabled' as const, auth: true },
-  ]
+  useEffect(() => {
+    setMenuOpen(false)
+  }, [location.pathname])
 
-  const visibleLinks = links.filter(l => {
-    if (l.auth && !user) return false
-    return l.always || settings[l.setting!]
-  })
-
-  function isActive(path: string) {
-    if (path === '/') return location.pathname === '/'
-    return location.pathname.startsWith(path)
-  }
+  const textLink = 'text-[12px] font-semibold uppercase tracking-[0.16em] text-cream/75 transition-colors hover:text-cream'
+  const textLinkActive = 'text-[12px] font-semibold uppercase tracking-[0.16em] text-cream'
 
   return (
-    <nav className="sticky top-0 z-50 border-b border-slate-800 bg-slate-950/90 backdrop-blur-md">
-      <div className="max-w-6xl mx-auto px-4 flex items-center justify-between h-16">
-        <Link to="/" className="flex items-center gap-2 text-white font-bold text-lg hover:text-sky-400 transition-colors">
-          <span className="text-sky-400">&#9670;</span>
-          Chain Revival
+    <header className="sticky top-0 z-50 bg-black/25 backdrop-blur-md">
+      <div className="mx-auto flex h-[4.5rem] max-w-[1240px] items-center justify-between gap-6 px-6 lg:px-10">
+        <Link to="/" aria-label="Chain Revival home">
+          <Logo />
         </Link>
 
-        <div className="hidden md:flex items-center gap-1">
-          {visibleLinks.map(link => (
-            <Link
-              key={link.to}
-              to={link.to}
-              className={`px-3 py-2 rounded-md text-sm font-medium transition-colors ${
-                isActive(link.to)
-                  ? 'bg-slate-800 text-white'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
-              }`}
-            >
-              {link.label}
-            </Link>
-          ))}
-          {profile?.is_admin && (
-            <Link
-              to="/admin"
-              className={`px-3 py-2 rounded-md text-sm font-medium transition-colors ${
-                isActive('/admin')
-                  ? 'bg-amber-900/50 text-amber-300'
-                  : 'text-amber-400/70 hover:text-amber-300 hover:bg-amber-900/30'
-              }`}
-            >
-              Admin
-            </Link>
-          )}
-        </div>
-
-        <div className="hidden md:flex items-center gap-3">
-          {user ? (
-            <>
-              <Link to={`/player/${user.id}`} className="text-sm text-slate-300 hover:text-white transition-colors">
-                {profile?.display_name ?? user.email}
+        <nav className="hidden items-center gap-5 xl:flex xl:gap-8" aria-label="Primary">
+          <div className="flex items-center gap-4 lg:gap-5">
+            {onHome ? (
+              <a href="#gameplay" className={textLink}>Gameplay</a>
+            ) : (
+              <Link to="/" className={location.pathname === '/' ? textLinkActive : textLink}>Home</Link>
+            )}
+            {settings.announcements_enabled && (
+              <Link to="/news" className={location.pathname.startsWith('/news') ? textLinkActive : textLink}>
+                News
               </Link>
-              <button
-                onClick={onSignOut}
-                className="text-sm text-slate-500 hover:text-slate-300 transition-colors"
-              >
-                Sign Out
-              </button>
-            </>
-          ) : (
-            <Link
-              to="/login"
-              className="px-4 py-2 rounded-md bg-sky-600 text-white text-sm font-medium hover:bg-sky-500 transition-colors"
-            >
-              Sign In
-            </Link>
-          )}
-        </div>
+            )}
+            {settings.leaderboard_enabled && (
+              <Link to="/leaderboard" className={location.pathname.startsWith('/leaderboard') ? textLinkActive : textLink}>
+                Leaderboard
+              </Link>
+            )}
+            {settings.regiments_enabled && (
+              <Link to="/regiments" className={location.pathname.startsWith('/regiments') ? textLinkActive : textLink}>
+                Regiments
+              </Link>
+            )}
+            {user && settings.bugreports_enabled && (
+              <Link to="/bugs" className={location.pathname.startsWith('/bugs') ? textLinkActive : textLink}>
+                Bug Report
+              </Link>
+            )}
+            {user && settings.feedback_enabled && (
+              <Link to="/feedback" className={location.pathname.startsWith('/feedback') ? textLinkActive : textLink}>
+                Feedback
+              </Link>
+            )}
+            {user ? (
+              <>
+                <Link to={`/player/${user.id}`} className={textLink}>
+                  {profile?.display_name ?? 'Account'}
+                </Link>
+                <button onClick={onSignOut} className={textLink}>
+                  Sign Out
+                </button>
+              </>
+            ) : (
+              <Link to="/login" className={location.pathname.startsWith('/login') ? textLinkActive : textLink}>
+                Sign In
+              </Link>
+            )}
+            {profile?.is_admin && (
+              <Link to="/admin" className={location.pathname.startsWith('/admin') ? textLinkActive : textLink}>
+                Admin
+              </Link>
+            )}
+          </div>
+          <div className="flex items-center gap-3">
+            <a href={DISCORD_URL} target="_blank" rel="noreferrer" className="btn-line">
+              Join Discord
+            </a>
+            {settings.download_enabled && (
+              <Link to="/download" className="btn-signal">
+                Download Beta
+              </Link>
+            )}
+          </div>
+        </nav>
 
         <button
-          className="md:hidden text-slate-400 hover:text-white p-2"
-          onClick={() => setMenuOpen(!menuOpen)}
+          className="p-2 text-cream/80 hover:text-cream xl:hidden"
+          onClick={() => setMenuOpen(open => !open)}
+          aria-expanded={menuOpen}
           aria-label="Toggle menu"
         >
-          <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             {menuOpen ? (
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.6} d="M6 18L18 6M6 6l12 12" />
             ) : (
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.6} d="M4 6h16M4 12h16M4 18h16" />
             )}
           </svg>
         </button>
       </div>
 
       {menuOpen && (
-        <div className="md:hidden border-t border-slate-800 bg-slate-950 px-4 pb-4">
-          {visibleLinks.map(link => (
-            <Link
-              key={link.to}
-              to={link.to}
-              onClick={() => setMenuOpen(false)}
-              className={`block px-3 py-2 rounded-md text-sm font-medium mt-1 ${
-                isActive(link.to) ? 'bg-slate-800 text-white' : 'text-slate-400'
-              }`}
-            >
-              {link.label}
-            </Link>
-          ))}
-          {profile?.is_admin && (
-            <Link
-              to="/admin"
-              onClick={() => setMenuOpen(false)}
-              className="block px-3 py-2 rounded-md text-sm font-medium mt-1 text-amber-400"
-            >
-              Admin
-            </Link>
-          )}
-          <div className="mt-3 pt-3 border-t border-slate-800">
-            {user ? (
-              <button onClick={() => { onSignOut(); setMenuOpen(false) }} className="text-sm text-slate-400">
-                Sign Out ({profile?.display_name})
-              </button>
+        <div className="border-t border-cream/10 bg-field px-6 py-4 xl:hidden">
+          <div className="flex flex-col gap-3">
+            {onHome ? (
+              <a href="#gameplay" onClick={() => setMenuOpen(false)} className={textLink}>Gameplay</a>
             ) : (
-              <Link to="/login" onClick={() => setMenuOpen(false)} className="text-sm text-sky-400">
-                Sign In
+              <Link to="/" className={textLink}>Home</Link>
+            )}
+            {settings.announcements_enabled && (
+              <Link to="/news" className={textLink}>News</Link>
+            )}
+            {settings.leaderboard_enabled && (
+              <Link to="/leaderboard" className={textLink}>Leaderboard</Link>
+            )}
+            {settings.regiments_enabled && (
+              <Link to="/regiments" className={textLink}>Regiments</Link>
+            )}
+            {user && settings.bugreports_enabled && (
+              <Link to="/bugs" className={textLink}>Bug Report</Link>
+            )}
+            {user && settings.feedback_enabled && (
+              <Link to="/feedback" className={textLink}>Feedback</Link>
+            )}
+            {user ? (
+              <Link to={`/player/${user.id}`} className={textLink}>
+                {profile?.display_name ?? 'Account'}
               </Link>
+            ) : (
+              <>
+                <Link to="/login" className={textLink}>Sign In</Link>
+                <Link to="/login?mode=signup" className={textLink}>Create Account</Link>
+              </>
+            )}
+            {profile?.is_admin && (
+              <Link to="/admin" className={textLink}>Admin</Link>
+            )}
+            <a href={DISCORD_URL} target="_blank" rel="noreferrer" className="btn-line mt-2">
+              Join Discord
+            </a>
+            {settings.download_enabled && (
+              <Link to="/download" className="btn-signal">Download Beta</Link>
+            )}
+            {user && (
+              <button onClick={onSignOut} className="mt-2 text-left text-sm text-mist hover:text-cream">
+                Sign out
+              </button>
             )}
           </div>
         </div>
       )}
-    </nav>
+    </header>
   )
 }

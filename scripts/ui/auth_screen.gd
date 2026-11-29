@@ -16,6 +16,7 @@ var _subtitle: Label
 var _email_field: LineEdit
 var _password_field: LineEdit
 var _primary_button: Button
+var _forgot_button: Button
 var _toggle_button: Button
 var _status_label: Label
 var _back_button: Button
@@ -102,6 +103,13 @@ func _build_ui() -> void:
 	_password_field.add_theme_color_override("font_color", Color.WHITE)
 	vbox.add_child(_password_field)
 
+	_forgot_button = Button.new()
+	_forgot_button.text = "Forgot password?"
+	_forgot_button.flat = true
+	_forgot_button.focus_mode = Control.FOCUS_ALL
+	_forgot_button.add_theme_font_size_override("font_size", 15)
+	vbox.add_child(_forgot_button)
+
 	_add_spacer(vbox, 4)
 
 	# Primary action button
@@ -147,17 +155,20 @@ func _apply_mode() -> void:
 		_display_name_field.visible = true
 		_primary_button.text = "Sign Up"
 		_toggle_button.text = "Already have an account? Sign In"
+		_forgot_button.visible = false
 	else:
 		_subtitle.text = "Sign in to play online"
 		_name_label.visible = false
 		_display_name_field.visible = false
 		_primary_button.text = "Sign In"
 		_toggle_button.text = "Don't have an account? Sign Up"
+		_forgot_button.visible = true
 	_status_label.text = ""
 
 
 func _connect_signals() -> void:
 	_primary_button.pressed.connect(_on_primary_pressed)
+	_forgot_button.pressed.connect(_on_forgot_pressed)
 	_toggle_button.pressed.connect(_on_toggle_pressed)
 	_back_button.pressed.connect(_on_back_pressed)
 	_password_field.text_submitted.connect(_on_password_submitted)
@@ -166,6 +177,8 @@ func _connect_signals() -> void:
 	SupabaseAuth.sign_in_failed.connect(_on_sign_in_failed)
 	SupabaseAuth.sign_up_succeeded.connect(_on_sign_up_succeeded)
 	SupabaseAuth.sign_up_failed.connect(_on_sign_up_failed)
+	SupabaseAuth.password_reset_succeeded.connect(_on_password_reset_succeeded)
+	SupabaseAuth.password_reset_failed.connect(_on_password_reset_failed)
 
 
 func _on_toggle_pressed() -> void:
@@ -185,6 +198,26 @@ func _on_password_submitted(_text: String) -> void:
 		_do_sign_up()
 	else:
 		_do_sign_in()
+
+
+func _on_forgot_pressed() -> void:
+	var email := _email_field.text.strip_edges()
+	if email.is_empty():
+		_set_status("Enter your email, then choose Forgot password.", Color.ORANGE)
+		return
+	_set_buttons_enabled(false)
+	_set_status("Sending reset email...", Color.WHITE)
+	SupabaseAuth.request_password_reset(email)
+
+
+func _on_password_reset_succeeded() -> void:
+	_set_status("Password reset email sent. Check your inbox.", Color.GREEN)
+	_set_buttons_enabled(true)
+
+
+func _on_password_reset_failed(reason: String) -> void:
+	_set_status(reason, Color.RED)
+	_set_buttons_enabled(true)
 
 
 func _do_sign_in() -> void:
@@ -263,5 +296,6 @@ func _set_status(text: String, color: Color) -> void:
 
 func _set_buttons_enabled(enabled: bool) -> void:
 	_primary_button.disabled = not enabled
+	_forgot_button.disabled = not enabled
 	_toggle_button.disabled = not enabled
 	_back_button.disabled = not enabled

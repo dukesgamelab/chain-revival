@@ -21,6 +21,8 @@ signal sign_in_succeeded(user: Dictionary)
 signal sign_in_failed(reason: String)
 signal sign_up_succeeded(user: Dictionary)
 signal sign_up_failed(reason: String)
+signal password_reset_succeeded
+signal password_reset_failed(reason: String)
 signal player_banned(reason: String)
 signal profile_loaded()
 
@@ -44,6 +46,7 @@ var ban_reason: String = ""
 ## ── Internals ───────────────────────────────────────────────────────────
 var _http_sign_in: HTTPRequest
 var _http_sign_up: HTTPRequest
+var _http_recover: HTTPRequest
 var _http_refresh: HTTPRequest
 var _http_sign_out: HTTPRequest
 var _http_profile: HTTPRequest
@@ -58,6 +61,7 @@ const DevGuestScript := preload("res://scripts/network/dev_guest.gd")
 func _ready() -> void:
 	_http_sign_in = _make_http("_on_sign_in_response")
 	_http_sign_up = _make_http("_on_sign_up_response")
+	_http_recover = _make_http("_on_recover_response")
 	_http_refresh = _make_http("_on_refresh_response")
 	_http_sign_out = _make_http("_on_sign_out_response")
 	_http_profile = _make_http("_on_profile_response")
@@ -109,6 +113,20 @@ func sign_in(email: String, password: String) -> void:
 	_http_sign_in.request(url, headers, HTTPClient.METHOD_POST, body)
 
 
+func request_password_reset(email: String) -> void:
+	if not _check_config():
+		password_reset_failed.emit("Supabase not configured")
+		return
+	var email_clean := email.strip_edges()
+	if email_clean.is_empty():
+		password_reset_failed.emit("Enter your email.")
+		return
+	var redirect_to := "https://chain-revival.com/login".uri_encode()
+	var body := JSON.stringify({"email": email_clean})
+	var url := "%s/auth/v1/recover?redirect_to=%s" % [SUPABASE_URL, redirect_to]
+	_http_recover.request(url, _auth_headers(), HTTPClient.METHOD_POST, body)
+
+
 func sign_out() -> void:
 	if not is_signed_in:
 		return
@@ -151,6 +169,18 @@ func _on_sign_in_response(result: int, response_code: int, _headers: PackedStrin
 	GameLog.log_system("[SupabaseAuth] Signed in as %s" % user_email)
 	fetch_profile()
 	sign_in_succeeded.emit(user_data)
+
+
+func _on_recover_response(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if result != HTTPRequest.RESULT_SUCCESS:
+		password_reset_failed.emit("Network error (code %d)" % result)
+		return
+	if response_code != 200:
+		var parsed := _parse_body(body)
+		var msg: String = parsed.get("error_description", parsed.get("msg", "Could not send reset email"))
+		password_reset_failed.emit(msg)
+		return
+	password_reset_succeeded.emit()
 
 
 func _on_sign_up_response(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:

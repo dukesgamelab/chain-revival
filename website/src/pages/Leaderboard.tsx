@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { getDisplayRank } from '../lib/ranks'
 import { RankBadge } from '../components/RankBadge'
 import { MatchRow } from '../components/MatchRow'
+import { fetchCareerSurvival, formatDeaths, formatEfficiency, formatKillsPerGame, formatSurvivalPercent, type CareerSurvival } from '../lib/survival'
 
 interface PlayerRow {
   id: string
@@ -12,6 +13,7 @@ interface PlayerRow {
   games_played: number
   total_kills: number
   rank: number
+  prestige_points: number
 }
 
 interface MatchHistoryRow {
@@ -25,6 +27,7 @@ interface MatchHistoryRow {
   pp_earned: number
   opponent_id: string | null
   played_at: string
+  player_died: boolean | null
 }
 
 interface AllMatchRow {
@@ -40,6 +43,7 @@ export function Leaderboard({ userId }: { userId: string | null }) {
   const [allMatches, setAllMatches] = useState<AllMatchRow[]>([])
   const [opponentNames, setOpponentNames] = useState<Record<string, string>>({})
   const [assignedRanks, setAssignedRanks] = useState<Record<string, string>>({})
+  const [survival, setSurvival] = useState<Record<string, CareerSurvival>>({})
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [searchTimeout, setSearchTimeout] = useState<ReturnType<typeof setTimeout> | null>(null)
@@ -48,7 +52,7 @@ export function Leaderboard({ userId }: { userId: string | null }) {
     setLoading(true)
     let req = supabase
       .from('player_profiles')
-      .select('id,display_name,games_won,games_played,total_kills,rank')
+      .select('id,display_name,games_won,games_played,total_kills,rank,prestige_points')
 
     if (query) {
       req = req.ilike('display_name', `*${query}*`)
@@ -60,6 +64,7 @@ export function Leaderboard({ userId }: { userId: string | null }) {
     if (data) {
       setPlayers(data)
       const ids = data.map(p => p.id)
+      setSurvival(await fetchCareerSurvival(ids))
       if (ids.length > 0) {
         const { data: regMembers } = await supabase
           .from('regiment_members')
@@ -103,7 +108,7 @@ export function Leaderboard({ userId }: { userId: string | null }) {
     if (!userId) return
     const { data } = await supabase
       .from('match_history')
-      .select('id,match_id,won,draw,team,kills,total_points,pp_earned,opponent_id,played_at')
+      .select('id,match_id,won,draw,team,kills,total_points,pp_earned,opponent_id,played_at,player_died')
       .eq('player_id', userId)
       .order('played_at', { ascending: false })
       .limit(20)
@@ -174,7 +179,7 @@ export function Leaderboard({ userId }: { userId: string | null }) {
     <div className="max-w-6xl mx-auto px-4 py-8">
       <h1 className="text-3xl font-bold mb-6">Leaderboard</h1>
 
-      <div className="flex items-center gap-4 mb-6">
+      <div className="flex flex-wrap items-center gap-4 mb-6">
         <div className="flex rounded-lg bg-slate-800 p-1">
           <button
             onClick={() => setTab('top')}
@@ -210,46 +215,50 @@ export function Leaderboard({ userId }: { userId: string | null }) {
             value={search}
             onChange={e => handleSearch(e.target.value)}
             placeholder="Search players..."
-            className="bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 text-sm text-white outline-none focus:ring-2 focus:ring-sky-500 placeholder-slate-500 w-64"
+            className="bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 text-sm text-white outline-none focus:ring-2 focus:ring-sky-500 placeholder-slate-500 w-full sm:w-64"
           />
         )}
       </div>
 
       {tab === 'top' && (
-        <div className="bg-slate-800/40 border border-slate-700/50 rounded-xl overflow-hidden">
-          <table className="w-full text-sm">
+        <div className="bg-slate-800/40 border border-slate-700/50 rounded-xl overflow-x-auto">
+          <table className="w-full min-w-[960px] text-sm">
             <thead>
               <tr className="border-b border-slate-700 text-slate-400 text-left">
-                <th className="px-4 py-3 w-12">#</th>
+                <th className="px-4 py-3 w-16 whitespace-nowrap">Place</th>
                 <th className="px-4 py-3">Player</th>
                 <th className="px-4 py-3">Rank</th>
-                <th className="px-4 py-3 text-center">Wins</th>
-                <th className="px-4 py-3 text-center">Played</th>
+                <th className="px-4 py-3 text-center whitespace-nowrap">Kills/Game</th>
+                <th className="px-4 py-3 text-center whitespace-nowrap">Efficiency</th>
+                <th className="px-4 py-3 text-center whitespace-nowrap">Survival %</th>
+                <th className="px-4 py-3 text-center">PP</th>
                 <th className="px-4 py-3 text-center">Kills</th>
-                <th className="px-4 py-3 text-center">Win %</th>
+                <th className="px-4 py-3 text-center">Deaths</th>
+                <th className="px-4 py-3 text-center">Games</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-500">Loading...</td></tr>
+                <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-500">Loading...</td></tr>
               ) : players.length === 0 ? (
-                <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-500">No players found</td></tr>
+                <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-500">No players found</td></tr>
               ) : (
                 players.map((p, i) => (
                   <tr key={p.id} className="border-b border-slate-800 hover:bg-slate-800/40 transition-colors">
                     <td className="px-4 py-3 text-slate-500 font-mono">{i + 1}</td>
                     <td className="px-4 py-3">
-                      <Link to={`/player/${p.id}`} className="text-sky-400 hover:text-sky-300 hover:underline font-medium">
+                      <Link to={`/player/${p.id}`} className="text-sky-400 hover:text-sky-300 hover:underline font-medium whitespace-nowrap">
                         {p.display_name || 'Unknown'}
                       </Link>
                     </td>
                     <td className="px-4 py-3"><RankBadge rank={getDisplayRank(p.rank, assignedRanks[p.id] ?? null)} /></td>
-                    <td className="px-4 py-3 text-center text-white font-medium">{p.games_won}</td>
-                    <td className="px-4 py-3 text-center text-slate-300">{p.games_played}</td>
+                    <td className="px-4 py-3 text-center text-slate-300">{formatKillsPerGame(p.total_kills, p.games_played)}</td>
+                    <td className="px-4 py-3 text-center text-slate-300">{formatEfficiency(survival[p.id])}</td>
+                    <td className="px-4 py-3 text-center text-slate-300">{formatSurvivalPercent(survival[p.id])}</td>
+                    <td className="px-4 py-3 text-center text-white font-medium">{p.prestige_points.toLocaleString()}</td>
                     <td className="px-4 py-3 text-center text-slate-300">{p.total_kills}</td>
-                    <td className="px-4 py-3 text-center text-slate-300">
-                      {p.games_played > 0 ? `${Math.round((p.games_won / p.games_played) * 100)}%` : '—'}
-                    </td>
+                    <td className="px-4 py-3 text-center text-slate-300">{formatDeaths(survival[p.id])}</td>
+                    <td className="px-4 py-3 text-center text-slate-300">{p.games_played}</td>
                   </tr>
                 ))
               )}
@@ -259,8 +268,8 @@ export function Leaderboard({ userId }: { userId: string | null }) {
       )}
 
       {tab === 'all' && (
-        <div className="bg-slate-800/40 border border-slate-700/50 rounded-xl overflow-hidden">
-          <table className="w-full text-sm">
+        <div className="bg-slate-800/40 border border-slate-700/50 rounded-xl overflow-x-auto">
+          <table className="w-full min-w-[720px] text-sm">
             <thead>
               <tr className="border-b border-slate-700 text-slate-400 text-left">
                 <th className="px-4 py-3">Date</th>
@@ -325,13 +334,14 @@ export function Leaderboard({ userId }: { userId: string | null }) {
       )}
 
       {tab === 'matches' && (
-        <div className="bg-slate-800/40 border border-slate-700/50 rounded-xl overflow-hidden">
-          <table className="w-full text-sm">
+        <div className="bg-slate-800/40 border border-slate-700/50 rounded-xl overflow-x-auto">
+          <table className="w-full min-w-[760px] text-sm">
             <thead>
               <tr className="border-b border-slate-700 text-slate-400 text-left">
                 <th className="px-4 py-3">Result</th>
                 <th className="px-4 py-3">Team</th>
                 <th className="px-4 py-3 text-center">Kills</th>
+                <th className="px-4 py-3 text-center">Status</th>
                 <th className="px-4 py-3 text-center">Points</th>
                 <th className="px-4 py-3 text-center">PP</th>
                 <th className="px-4 py-3">Opponent</th>
@@ -340,7 +350,7 @@ export function Leaderboard({ userId }: { userId: string | null }) {
             </thead>
             <tbody>
               {matches.length === 0 ? (
-                <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-500">No matches yet</td></tr>
+                <tr><td colSpan={8} className="px-4 py-8 text-center text-slate-500">No matches yet</td></tr>
               ) : (
                 matches.map(m => (
                   <MatchRow
@@ -350,6 +360,7 @@ export function Leaderboard({ userId }: { userId: string | null }) {
                     draw={m.draw}
                     team={m.team}
                     kills={m.kills}
+                    playerDied={m.player_died}
                     totalPoints={m.total_points}
                     ppEarned={m.pp_earned}
                     opponentName={m.opponent_id ? opponentNames[m.opponent_id] ?? null : null}

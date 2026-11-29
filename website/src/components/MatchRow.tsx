@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { SurvivalStatus } from './SurvivalStatus'
 
 interface MatchRowProps {
   matchId?: string | null
@@ -11,9 +12,10 @@ interface MatchRowProps {
   opponentName: string | null
   opponentId: string | null
   playedAt: string
+  playerDied: boolean | null
 }
 
-export function MatchRow({ matchId, won, draw, team, kills, totalPoints, ppEarned, opponentName, opponentId, playedAt }: MatchRowProps) {
+export function MatchRow({ matchId, won, draw, team, kills, totalPoints, ppEarned, opponentName, opponentId, playedAt, playerDied }: MatchRowProps) {
   const result = draw ? 'Draw' : won ? 'Win' : 'Loss'
   const resultColor = draw ? 'text-draw' : won ? 'text-win' : 'text-loss'
   const date = new Date(playedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
@@ -26,8 +28,9 @@ export function MatchRow({ matchId, won, draw, team, kills, totalPoints, ppEarne
           <Link to={`/match/${matchId}`} className={`${resultColor} underline decoration-dotted hover:decoration-solid`}>{result}</Link>
         ) : result}
       </td>
-      <td className="px-4 py-3 text-slate-300">{team}</td>
+      <td className="px-4 py-3 text-slate-300 whitespace-nowrap">{team}</td>
       <td className="px-4 py-3 text-center">{kills}</td>
+      <td className="px-4 py-3 text-center whitespace-nowrap"><SurvivalStatus playerDied={playerDied} /></td>
       <td className="px-4 py-3 text-center">{totalPoints}</td>
       <td className="px-4 py-3 text-center text-sky-400">+{ppEarned}</td>
       <td className="px-4 py-3">

@@ -1,88 +1,141 @@
 import { Link } from 'react-router-dom'
+import { DISCORD_URL, VIDEO_TITLE, YOUTUBE_URL, YOUTUBE_VIDEO_ID } from '../lib/brand'
 
 const features = [
   {
-    icon: '🎯',
     title: 'Tactical Combat',
     desc: 'Real-time squad-level tactics. Move, prone, face, and fire with precision. Every decision matters.',
+    icon: 'crosshair',
   },
   {
-    icon: '⭐',
     title: 'Rank & Prestige',
     desc: 'Earn Prestige Points from wins, kills, and terrain. Rise from Private to Captain through 10 military ranks.',
+    icon: 'chevrons',
   },
   {
-    icon: '🛡️',
     title: 'Regiments',
     desc: 'Form or join a regiment. Build your team, assign officer ranks, and fight together for shared glory.',
+    icon: 'squad',
   },
   {
-    icon: '🏆',
     title: 'Competitive Play',
     desc: 'Real-time leaderboards, match history, and stats tracking. Every battle counts toward your legacy.',
+    icon: 'bars',
   },
-]
+] as const
+
+function FeatureIcon({ name }: { name: (typeof features)[number]['icon'] }) {
+  const common = {
+    viewBox: '0 0 24 24',
+    className: 'h-7 w-7 shrink-0 text-olive',
+    fill: 'none',
+    'aria-hidden': true as const,
+  }
+  if (name === 'crosshair') {
+    return (
+      <svg {...common}>
+        <circle cx="12" cy="12" r="5.25" stroke="currentColor" strokeWidth="1.5" />
+        <path d="M12 2.5v3.25M12 18.25V21.5M2.5 12h3.25M18.25 12H21.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+    )
+  }
+  if (name === 'chevrons') {
+    return (
+      <svg {...common}>
+        <path d="M4.5 9.25 12 4.5l7.5 4.75M4.5 15.25 12 10.5l7.5 4.75M4.5 20.25 12 15.5l7.5 4.75" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    )
+  }
+  if (name === 'squad') {
+    return (
+      <svg {...common}>
+        <circle cx="12" cy="7" r="2.25" stroke="currentColor" strokeWidth="1.5" />
+        <circle cx="5.75" cy="9" r="1.85" stroke="currentColor" strokeWidth="1.5" />
+        <circle cx="18.25" cy="9" r="1.85" stroke="currentColor" strokeWidth="1.5" />
+        <path d="M8.4 19.5v-1.2A3.4 3.4 0 0 1 11.8 15h.4a3.4 3.4 0 0 1 3.4 3.3v1.2M2.75 19.5v-.7a2.7 2.7 0 0 1 2.7-2.7h.35M21.25 19.5v-.7a2.7 2.7 0 0 0-2.7-2.7h-.35" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+    )
+  }
+  return (
+    <svg {...common}>
+      <path d="M5 19.5V11M12 19.5V6.5M19 19.5V14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M3.5 19.5h17" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function DownloadArrow() {
+  return (
+    <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" aria-hidden="true">
+      <path d="M8 2.5v8M4.5 7.5 8 11l3.5-3.5M3 13.5h10" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
 
 export function Home() {
   return (
     <div>
-      <section className="relative overflow-hidden">
-        <div className="absolute inset-0 bg-gradient-to-b from-sky-900/20 via-slate-950 to-slate-950" />
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-sky-900/30 via-transparent to-transparent" />
-
-        <div className="relative max-w-4xl mx-auto px-4 pt-24 pb-20 text-center">
-          <h1 className="text-5xl md:text-7xl font-bold tracking-tight">
-            <span className="text-sky-400">Chain</span> Revival
+      <section
+        className="relative -mt-[4.5rem] flex min-h-dvh flex-col bg-cover bg-center bg-no-repeat"
+        style={{ backgroundImage: 'url(/hero-field.jpg?v=3)' }}
+      >
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(8,10,8,0.42)_0%,rgba(8,10,8,0.18)_46%,rgba(5,6,5,0.78)_100%)]" />
+        <div className="relative mx-auto flex w-full max-w-[1080px] flex-1 flex-col items-center px-5 pb-16 pt-[6.75rem] text-center sm:px-8">
+          <p className="font-display text-[clamp(1.7rem,3.2vw,2.6rem)] leading-none tracking-[0.22em] text-olive">
+            — Chain Revival —
+          </p>
+          <h1 className="font-display mt-4 max-w-full text-[clamp(2.55rem,5.4vw,4.7rem)] leading-[0.88]">
+            <span className="hero-solid block xl:inline">A classic battlefield.</span>
+            <span className="hero-hollow mt-[0.16em] block xl:mt-0 xl:ml-[0.22em] xl:inline">A new beginning.</span>
           </h1>
-          <p className="text-xl md:text-2xl text-slate-400 mt-6 max-w-2xl mx-auto leading-relaxed">
-            A tactical squad combat game inspired by the classic Chain of Command.
-            Command your soldiers. Out maneuver your enemy. Claim victory.
+          <div className="mt-7 flex w-full max-w-md flex-col items-stretch justify-center gap-3 sm:max-w-none sm:flex-row sm:items-center">
+            <Link to="/download" className="btn-signal px-5 py-3.5">
+              Download the beta
+              <DownloadArrow />
+            </Link>
+            <a href={DISCORD_URL} target="_blank" rel="noreferrer" className="btn-line bg-black/55 px-5 py-3.5">
+              Join Discord
+            </a>
+          </div>
+          <p className="mt-6 max-w-xl text-[15px] leading-relaxed text-cream/85 sm:text-base">
+            The same <span className="text-olive">Chain of Command</span> you loved before, revived by fans for a new generation to enjoy.
           </p>
 
-          <div className="flex flex-col sm:flex-row gap-4 justify-center mt-10">
-            <Link
-              to="/download"
-              className="px-8 py-3 bg-sky-600 hover:bg-sky-500 text-white font-semibold rounded-lg transition-colors text-lg"
-            >
-              Download Game
-            </Link>
-            <Link
-              to="/leaderboard"
-              className="px-8 py-3 bg-slate-800 hover:bg-slate-700 text-white font-semibold rounded-lg border border-slate-700 transition-colors text-lg"
-            >
-              View Leaderboard
-            </Link>
+          <figure className="mt-9 w-full max-w-[680px]">
+            <div className="border border-cream/25 bg-black shadow-[0_24px_70px_rgba(0,0,0,0.55)]">
+              <iframe
+                className="aspect-video w-full"
+                src={`https://www.youtube-nocookie.com/embed/${YOUTUBE_VIDEO_ID}`}
+                title={VIDEO_TITLE}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allowFullScreen
+              />
+            </div>
+            <figcaption className="mt-3 text-[10px] font-medium uppercase tracking-[0.22em] text-cream/70">
+              <a href={YOUTUBE_URL} target="_blank" rel="noreferrer" className="hover:text-cream">
+                Real gameplay footage
+              </a>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="gameplay" className="border-t border-cream/10">
+        <div className="mx-auto max-w-[1240px] px-6 py-20 lg:px-10 lg:py-28">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-olive">Gameplay</p>
+          <h2 className="font-display mt-3 text-6xl leading-none text-cream sm:text-7xl">Built for tactical players.</h2>
+          <div className="mt-12 grid gap-px bg-cream/10 sm:grid-cols-2">
+            {features.map(feature => (
+              <article key={feature.title} className="bg-field px-6 py-8">
+                <h3 className="flex items-center gap-3 font-display text-4xl leading-none text-cream">
+                  <FeatureIcon name={feature.icon} />
+                  {feature.title}
+                </h3>
+                <p className="mt-3 max-w-md text-sm leading-relaxed text-mist">{feature.desc}</p>
+              </article>
+            ))}
           </div>
         </div>
-      </section>
-
-      <section className="max-w-6xl mx-auto px-4 py-20">
-        <h2 className="text-3xl font-bold text-center mb-12">Built for Tactical Players</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {features.map(f => (
-            <div
-              key={f.title}
-              className="rounded-xl bg-slate-800/50 border border-slate-700/50 p-6 hover:border-slate-600 transition-colors"
-            >
-              <div className="text-3xl mb-3">{f.icon}</div>
-              <h3 className="text-lg font-semibold text-white mb-2">{f.title}</h3>
-              <p className="text-slate-400 text-sm leading-relaxed">{f.desc}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="max-w-4xl mx-auto px-4 py-16 text-center">
-        <h2 className="text-3xl font-bold mb-4">Ready to Play?</h2>
-        <p className="text-slate-400 mb-8">
-          Join the battle. Create your account, join a regiment, and prove yourself on the field.
-        </p>
-        <Link
-          to="/login"
-          className="inline-block px-8 py-3 bg-sky-600 hover:bg-sky-500 text-white font-semibold rounded-lg transition-colors"
-        >
-          Create Account
-        </Link>
       </section>
     </div>
   )

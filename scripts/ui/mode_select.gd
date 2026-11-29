@@ -2,6 +2,7 @@ extends Control
 ## Startup screen: Single Player / Multiplayer (+ optional Dev tools).
 
 const MAIN_SCENE := "res://scenes/main.tscn"
+const AUTH_SCREEN_SCENE := "res://scenes/auth_screen.tscn"
 const MATCH_SETUP_SCENE := "res://scenes/match_setup.tscn"
 const SIDE_SELECT_SCENE := "res://scenes/side_select.tscn"
 const EDITOR_SCENE := "res://scenes/editor/map_editor.tscn"
@@ -44,6 +45,7 @@ func _ready() -> void:
 	_how_to_play_button.pressed.connect(_on_how_to_play_pressed)
 	_editor_button.pressed.connect(_on_editor_pressed)
 	_asset_anim_button.pressed.connect(_on_asset_anim_editor_pressed)
+	_add_sign_in_button()
 	if BuildConfig.is_survival_playtest():
 		_apply_survival_playtest_menu()
 	_add_auth_ui()
@@ -174,6 +176,23 @@ func _on_profile_loaded() -> void:
 	if dev_box == null:
 		return
 	dev_box.visible = SupabaseAuth.is_signed_in and (SupabaseAuth.is_admin or SupabaseAuth.is_moderator)
+
+
+func _add_sign_in_button() -> void:
+	var vbox := get_node_or_null("Center/Panel/Margin/VBox") as VBoxContainer
+	if vbox == null:
+		return
+	var sign_in_button := Button.new()
+	sign_in_button.text = "Sign In"
+	sign_in_button.custom_minimum_size = Vector2(0, 44)
+	sign_in_button.add_theme_font_size_override("font_size", 20)
+	sign_in_button.pressed.connect(func() -> void: get_tree().change_scene_to_file(AUTH_SCREEN_SCENE))
+	var dev_box := get_node_or_null("Center/Panel/Margin/VBox/DevBox") as Control
+	if dev_box != null:
+		vbox.add_child(sign_in_button)
+		vbox.move_child(sign_in_button, dev_box.get_index())
+	else:
+		vbox.add_child(sign_in_button)
 
 
 func _apply_survival_playtest_menu() -> void:
