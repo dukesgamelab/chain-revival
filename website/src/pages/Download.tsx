@@ -57,9 +57,6 @@ export function Download() {
           <p className="mt-8 max-w-xl border-l border-olive/50 pl-4 text-sm leading-relaxed text-mist">
             This is an active beta. Features may change, progress may reset, and you may encounter bugs along the way.
           </p>
-          <p className="mt-8 text-xs tracking-wide text-mist">
-            Windows 10 or 11 · 4 GB RAM · about 200 MB · no installer
-          </p>
         </div>
 
         <aside className="relative border border-cream/15 bg-[#121411] px-6 pb-6 pt-8 shadow-[0_30px_80px_rgba(0,0,0,0.4)] sm:px-7">
@@ -101,6 +98,69 @@ export function Download() {
             <p className="mt-2 text-center text-[11px] text-mist">The build link is not published yet.</p>
           )}
         </aside>
+      </section>
+
+      <section className="border-t border-cream/10">
+        <div className="mx-auto grid max-w-[1180px] gap-6 px-6 py-16 lg:grid-cols-2 lg:px-10">
+          <article className="border border-cream/15 bg-black/25 p-6 sm:p-8">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-olive">Before you deploy</p>
+            <h2 className="font-display mt-3 text-5xl leading-none text-cream">System requirements</h2>
+            <dl className="mt-6 divide-y divide-cream/10 text-sm">
+              {[
+                ['OS', 'Windows 10 / 11 (64-bit)'],
+                ['CPU', 'Any modern x86_64'],
+                ['RAM', '4 GB'],
+                ['GPU', 'OpenGL 3.3 / Vulkan 1.0'],
+                ['Storage', '~200 MB'],
+                ['Network', 'Internet for online play'],
+              ].map(([label, value]) => (
+                <div key={label} className="flex items-baseline justify-between gap-6 py-2.5">
+                  <dt className="text-mist">{label}</dt>
+                  <dd className="text-right text-cream">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </article>
+
+          <article className="border border-cream/15 bg-black/25 p-6 sm:p-8">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-olive">Field manual</p>
+            <h2 className="font-display mt-3 text-5xl leading-none text-cream">Installation</h2>
+            <ol className="mt-6 space-y-3 text-sm text-cream/85">
+              <li className="flex gap-3">
+                <span className="font-semibold text-olive">1.</span>
+                Download the .zip above
+              </li>
+              <li className="flex gap-3">
+                <span className="font-semibold text-olive">2.</span>
+                <span>
+                  Extract it to any folder, for example <code className="bg-black/40 px-1.5 py-0.5 text-xs text-cream">C:\Games\ChainRevival</code>
+                </span>
+              </li>
+              <li className="flex gap-3">
+                <span className="font-semibold text-olive">3.</span>
+                <span>
+                  Run <code className="bg-black/40 px-1.5 py-0.5 text-xs text-cream">ChainRevival.exe</code>
+                </span>
+              </li>
+              <li className="flex gap-3">
+                <span className="font-semibold text-olive">4.</span>
+                Sign in with your website account to play online
+              </li>
+            </ol>
+            <p className="mt-6 border-t border-cream/10 pt-4 text-xs leading-relaxed text-mist">
+              Windows SmartScreen may warn on the first run. Choose “More info,” then “Run anyway.” The game is not code-signed yet.
+            </p>
+          </article>
+        </div>
+
+        {!user && (
+          <div className="mx-auto max-w-[1180px] px-6 pb-16 text-center lg:px-10">
+            <p className="text-sm text-mist">Don’t have an account yet?</p>
+            <Link to="/login?mode=signup" className="btn-line mt-4">
+              Create account
+            </Link>
+          </div>
+        )}
       </section>
 
       <section className="bg-paper text-[#1c1e18]">

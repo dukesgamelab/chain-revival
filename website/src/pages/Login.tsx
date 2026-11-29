@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../hooks/AuthProvider'
 
@@ -10,7 +10,10 @@ interface LoginProps {
 }
 
 export function Login({ onSignIn, onSignUp, registrationEnabled }: LoginProps) {
-  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot' | 'recovery'>('signin')
+  const [searchParams] = useSearchParams()
+  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot' | 'recovery'>(
+    searchParams.get('mode') === 'signup' ? 'signup' : 'signin',
+  )
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [displayName, setDisplayName] = useState('')

@@ -30,8 +30,8 @@ export function Nav({ user, profile, onSignOut }: NavProps) {
           <Logo />
         </Link>
 
-        <nav className="hidden items-center gap-8 md:flex" aria-label="Primary">
-          <div className="flex items-center gap-6">
+        <nav className="hidden items-center gap-5 lg:gap-8 md:flex" aria-label="Primary">
+          <div className="flex items-center gap-4 lg:gap-5">
             {onHome ? (
               <a href="#gameplay" className={textLink}>Gameplay</a>
             ) : (
@@ -42,9 +42,23 @@ export function Nav({ user, profile, onSignOut }: NavProps) {
                 News
               </Link>
             )}
-            {user && (
+            {settings.leaderboard_enabled && (
+              <Link to="/leaderboard" className={location.pathname.startsWith('/leaderboard') ? textLinkActive : textLink}>
+                Leaderboard
+              </Link>
+            )}
+            {settings.regiments_enabled && (
+              <Link to="/regiments" className={location.pathname.startsWith('/regiments') ? textLinkActive : textLink}>
+                Regiments
+              </Link>
+            )}
+            {user ? (
               <Link to={`/player/${user.id}`} className={textLink}>
                 {profile?.display_name ?? 'Account'}
+              </Link>
+            ) : (
+              <Link to="/login" className={location.pathname.startsWith('/login') ? textLinkActive : textLink}>
+                Sign In
               </Link>
             )}
             {profile?.is_admin && (
@@ -92,10 +106,21 @@ export function Nav({ user, profile, onSignOut }: NavProps) {
             {settings.announcements_enabled && (
               <Link to="/news" className={textLink}>News</Link>
             )}
-            {user && (
+            {settings.leaderboard_enabled && (
+              <Link to="/leaderboard" className={textLink}>Leaderboard</Link>
+            )}
+            {settings.regiments_enabled && (
+              <Link to="/regiments" className={textLink}>Regiments</Link>
+            )}
+            {user ? (
               <Link to={`/player/${user.id}`} className={textLink}>
                 {profile?.display_name ?? 'Account'}
               </Link>
+            ) : (
+              <>
+                <Link to="/login" className={textLink}>Sign In</Link>
+                <Link to="/login?mode=signup" className={textLink}>Create Account</Link>
+              </>
             )}
             {profile?.is_admin && (
               <Link to="/admin" className={textLink}>Admin</Link>
