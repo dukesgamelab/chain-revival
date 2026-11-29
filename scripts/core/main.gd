@@ -29,6 +29,7 @@ const AssignWeaponsDialogScene := preload("res://scenes/ui/assign_weapons_dialog
 const AdjustAmmoCommandClass := preload("res://scripts/commands/adjust_ammo_command.gd")
 const MatchConfigClass := preload("res://scripts/core/match_config.gd")
 const MatchConfigStoreClass := preload("res://scripts/core/match_config_store.gd")
+const RejoinStoreClass := preload("res://scripts/network/rejoin_store.gd")
 const AiCommanderFrameworkClass := preload("res://scripts/ai/ai_commander_framework.gd")
 const IssueAiOrderCommandClass := preload("res://scripts/commands/issue_ai_order_command.gd")
 const PlayerSlotOwnershipClass := preload("res://scripts/core/player_slot_ownership.gd")
@@ -38,6 +39,10 @@ const ScenarioEndCauseClass := preload("res://scripts/enums/scenario_end_cause.g
 const ScenarioWinnerClass := preload("res://scripts/enums/scenario_winner.gd")
 const MissionDebriefDialogClass := preload("res://scripts/ui/mission_debrief_dialog.gd")
 const SurvivalDifficultyDialogClass := preload("res://scripts/ui/survival_difficulty_dialog.gd")
+const TutorialControllerClass := preload("res://scripts/core/tutorial_controller.gd")
+const TutorialOverlayClass := preload("res://scripts/ui/tutorial_overlay.gd")
+const TutorialWelcomeDialogClass := preload("res://scripts/ui/tutorial_welcome_dialog.gd")
+const TutorialCompleteDialogClass := preload("res://scripts/ui/tutorial_complete_dialog.gd")
 const AuthoritativeSyncClass := preload("res://scripts/network/authoritative_sync.gd")
 
 @onready var _world: MapWorldView = $World
@@ -61,6 +66,7 @@ var _command_dialog: CommandDialog = null
 var _assign_weapons_dialog: AssignWeaponsDialog = null
 var _mission_debrief_dialog: MissionDebriefDialogClass = null
 var _survival_difficulty_dialog: SurvivalDifficultyDialogClass = null
+var _pause_menu: AcceptDialog = null
 
 var _map_data = MapDataClass.create_default()
 var _session: GameSession = GameSessionClass.new([], [])
@@ -89,6 +95,10 @@ var _last_scenario_hud_sec: int = -1
 var _grass_layer_visible: bool = true
 var _ai_framework: AiCommanderFrameworkClass = null
 var _survival_mode: SurvivalModeControllerClass = null
+var _tutorial_controller: TutorialControllerClass = null
+var _reconnect_countdown_sec: int = 0
+var _reconnect_countdown_timer: Timer = null
+var _tutorial_overlay: TutorialOverlayClass = null
 var _fire_at_preview_accum_sec: float = 0.0
 var _fire_at_hit_accum_sec: float = 0.0
 var _last_fire_at_preview_cell: Vector2i = Vector2i(-999999, -999999)
@@ -170,6 +180,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	_log_fireteam_loadouts()
 	_command_bar.set_active_team(_session.active_team_id)
+	_command_bar.start_chat_channel()
 	## Side default camera (FF: USA 90° / GE 270°) + center on that fireteam.
 	_apply_team_default_camera(_session.active_team_id)
 	if _is_survival_mode():
@@ -189,6 +200,14 @@ func _ready() -> void:
 		_configure_survival_ge_commanders()
 		_refresh_survival_hud()
 		_command_bar.show_status("Survival Mode: choose a difficulty to begin waves.")
+	elif _is_tutorial_mode():
+		_tutorial_controller = TutorialControllerClass.new()
+		_tutorial_controller.reset()
+		_game_state.begin_running_phase()
+		_on_timed_deployment_finished()
+		_configure_tutorial_ge_commanders()
+		_setup_tutorial_overlay()
+		_command_bar.set_squad_row_enabled(false)
 	else:
 		_ensure_command_dialog()
 	## Let the first heavy draw frames finish while the overlay still covers them.
@@ -197,8 +216,12 @@ func _ready() -> void:
 	await get_tree().process_frame
 	_boot_complete = true
 	_hide_loading_overlay()
+	if GameModeManager.is_local_multiplayer():
+		NetworkClient.send_client_ready()
 	if _is_survival_mode():
 		call_deferred("_open_survival_difficulty_dialog")
+	elif _is_tutorial_mode():
+		call_deferred("_open_tutorial_welcome_dialog")
 	else:
 		call_deferred("_open_command_dialog_for_deployment")
 
@@ -421,21 +444,21 @@ func _show_startup_status() -> void:
 	if _is_survival_mode():
 		_command_bar.show_status("Survival Mode: 1 v All — choose a difficulty.")
 		return
+	if GameModeManager.is_local_multiplayer() and PlayerSides.has_assignment():
+		_command_bar.show_status(
+			"Controlling %s. Fire At: click an enemy to open fire. Right-click cancels."
+			% PlayerSides.display_side_name()
+		)
+		return
 	if _map_data != null and _map_data.is_original_visual_map():
 		_command_bar.show_status(
 			"%s loaded. Rotate Q/E. --test-map switches maps."
 			% str(_map_data.map_name)
 		)
 		return
-	if GameModeManager.is_local_multiplayer() and PlayerSides.has_assignment():
-		_command_bar.show_status(
-			"Controlling %s. Fire At: click an enemy to open fire. Right-click cancels."
-			% PlayerSides.display_side_name()
-		)
-	else:
-		_command_bar.show_status(
-			"Press 1 = USA, 2 = Germany. Fire At: click an enemy to open fire. Right-click cancels."
-		)
+	_command_bar.show_status(
+		"Press 1 = USA, 2 = Germany. Fire At: click an enemy to open fire. Right-click cancels."
+	)
 
 
 func _apply_multiplayer_side_lock() -> void:
@@ -587,6 +610,7 @@ func _step_simulation_tick(skip_ai: bool = false) -> void:
 				_last_scenario_hud_sec = rem_i
 				_refresh_scenario_hud()
 			_tick_survival_mode()
+			_tick_tutorial_mode()
 
 	## Warm dirty perception pairs every sim tick (budgeted; combat scan flushes).
 	if _game_state != null and not _game_state.is_deployment_phase() and not _game_state.is_ended_phase():
@@ -645,24 +669,17 @@ func _present_movement_tick_result(result: ActionResultClass) -> void:
 	if result == null:
 		return
 	_debug_sync_calls_this_tick = 0
-	var networked := GameModeManager.is_local_multiplayer()
 	## Per-tick movement: chase position only. Do NOT invalidate fog every step —
 	## that forced player-visibility rebuilds while many AI units marched (late-game hitch).
-	## MP: follow_path already owns the run; chasing each server tick restarts the last step.
+	## Offline and multiplayer share this. follow_path(full path) on an idle sprite
+	## snaps back to path[0] and rubber-bands a chase that already finished visually.
 	for step in result.movement_steps:
 		var step_view: Soldier = _get_view(int(step.team_id), int(step.soldier_id))
 		var step_state: SoldierState = _game_state.get_soldier(int(step.team_id), int(step.soldier_id))
 		if step_view == null or step_state == null:
 			continue
-		if networked:
-			## Replica (or a missed move_result) never started the chase — start it once.
-			if not step_view.is_moving() and step_state.is_moving and step_state.current_path.size() > 1:
-				step_view.sync_locomotion_mode_from_state(step_state)
-				step_view.follow_path(step_state.current_path, step_state.move_speed_mult)
-			_debug_sync_calls_this_tick += 1
-		else:
-			step_view.sync_movement_chase_from_state(step_state)
-			_debug_sync_calls_this_tick += 1
+		step_view.sync_movement_chase_from_state(step_state)
+		_debug_sync_calls_this_tick += 1
 
 	var had_completion := false
 	var local_completion := false
@@ -1244,13 +1261,13 @@ func _update_grenade_preview() -> void:
 		and CombatSystem.grenade_throw_distance(shooter.grid_position, target_cell)
 		<= CombatSystem.GRENADE_THROW_RANGE
 	)
-	var safe_for_friendlies := (
+	var hits_friendly := (
 		in_range
-		and not CombatSystem.grenade_would_hit_friendly(
+		and CombatSystem.grenade_would_hit_friendly(
 			_game_state, shooter.team_id, target_cell
 		)
 	)
-	_los_visualizer.show_grenade_throw_preview(from_world, target_world, safe_for_friendlies)
+	_los_visualizer.show_grenade_throw_preview(from_world, target_world, in_range, hits_friendly)
 
 	if _grenade_soldier_id == CommandBar.SQUAD_ID:
 		var fireteam: Fireteam = _control_fireteam()
@@ -1387,6 +1404,7 @@ func _init_session_from_spawns() -> void:
 		for s in red_spawns:
 			gx += s.x
 			gy += s.y
+		@warning_ignore("integer_division")
 		germany_anchor = Vector2i(gx / red_spawns.size(), gy / red_spawns.size())
 	var match_cfg
 	if GameModeManager.is_local_multiplayer():
@@ -1425,6 +1443,8 @@ func _init_session_from_spawns() -> void:
 	_game_state = _session.create_game_state(_map_data)
 	if match_cfg.is_survival_1v_all():
 		_game_state.survival_mode = true
+	if match_cfg.is_tutorial():
+		_game_state.tutorial_mode = true
 	VictoryPointSystem.ensure_holders_initialized(_map_data)
 	ActionResolverClass.apply_match_start_setup(_game_state)
 	if match_cfg.is_survival_1v_all():
@@ -1500,6 +1520,7 @@ func _on_survival_difficulty_chosen(difficulty: int) -> void:
 		return
 	_survival_mode.apply_difficulty(difficulty)
 	_refresh_survival_hud()
+	@warning_ignore("shadowed_variable_base_class")
 	var name := SurvivalModeControllerClass.difficulty_display_name(difficulty)
 	var interval := SurvivalModeControllerClass.difficulty_interval_label(difficulty)
 	_command_bar.show_status(
@@ -1581,6 +1602,8 @@ func _refresh_scenario_hud() -> void:
 	if _command_bar == null or _game_state == null:
 		return
 	_command_bar.set_scenario_clock(_game_state.time_remaining())
+	if not _game_state.scenario_ended:
+		ScenarioRulesClass.compute_terrain_points_for_display(_game_state)
 	_command_bar.set_scenario_scores(
 		ScenarioRulesClass.total_points(_game_state, Team.USA),
 		ScenarioRulesClass.total_points(_game_state, Team.GERMANY),
@@ -1588,6 +1611,8 @@ func _refresh_scenario_hud() -> void:
 		_game_state.team_terrain_points,
 		_vp_holder_summary(),
 	)
+	if _game_state.map_data != null:
+		_command_bar.set_vp_bar_data(_game_state.map_data.victory_points)
 	_refresh_survival_hud()
 
 
@@ -1609,6 +1634,7 @@ func _vp_holder_summary() -> String:
 	for entry in _game_state.map_data.victory_points:
 		if not entry is Dictionary:
 			continue
+		@warning_ignore("shadowed_variable_base_class")
 		var name := str(entry.get("name", "VP"))
 		var holder := str(entry.get("holder", entry.get("initial_holder", "?")))
 		var short := "USA" if VictoryPointSystem.holder_is_usa(holder) else "GER"
@@ -1618,6 +1644,8 @@ func _vp_holder_summary() -> String:
 
 func _on_scenario_ended() -> void:
 	if _game_state == null:
+		return
+	if _is_tutorial_mode():
 		return
 	_refresh_scenario_hud()
 	var cause_text := ScenarioEndCauseClass.display_name(_game_state.end_cause)
@@ -1648,15 +1676,29 @@ func _open_mission_debrief_dialog() -> void:
 
 func _on_mission_debrief_finished() -> void:
 	## End the match and leave the battlefield after debrief Close / countdown.
+	## Use call_deferred to avoid issues with AcceptDialog (Window) lifecycle;
+	## changing scene immediately inside a Window signal handler can cause
+	## Godot to interpret the window closure as an app quit.
+	AudioManager.stop_ambient()
+	if _command_bar != null:
+		_command_bar.cleanup_chat()
 	if _return_to_editor_on_exit and BuildConfig.is_development():
 		EditorPlaySession.clear_return_flag()
-		get_tree().change_scene_to_file("res://scenes/editor/map_editor.tscn")
+		get_tree().call_deferred("change_scene_to_file", "res://scenes/editor/map_editor.tscn")
 		return
-	get_tree().change_scene_to_file("res://scenes/mode_select.tscn")
+	## Return to lobby if this was an online multiplayer match.
+	if GameModeManager.is_local_multiplayer():
+		NetworkClient.disconnect_from_server()
+		get_tree().call_deferred("change_scene_to_file", "res://scenes/lobby_browser.tscn")
+		return
+	get_tree().call_deferred("change_scene_to_file", "res://scenes/mode_select.tscn")
 
 
 func _on_retreat_requested() -> void:
 	if _game_state == null or _game_state.scenario_ended or _game_state.is_deployment_phase():
+		return
+	if GameModeManager.is_local_multiplayer():
+		NetworkClient.send_leave_match()
 		return
 	var team_id := _game_state.local_team_id()
 	if ScenarioRulesClass.request_retreat(_game_state, team_id):
@@ -1665,9 +1707,6 @@ func _on_retreat_requested() -> void:
 
 func _refresh_ai_plan_hud() -> void:
 	if _ai_plan_hud == null:
-		return
-	if BuildConfig.is_survival_playtest():
-		_ai_plan_hud.visible = false
 		return
 	if _ai_plan_hud.has_method("bind_framework"):
 		_ai_plan_hud.bind_framework(_ai_framework, _game_state)
@@ -1696,6 +1735,19 @@ func _on_ammo_adjust_requested(soldier_id: int, delta: int) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if (
+			event.keycode == KEY_QUOTELEFT
+			or event.physical_keycode == KEY_QUOTELEFT
+			or event.unicode == 96
+			or event.unicode == 126
+		):
+			_ai_plan_hud.toggle_visibility()
+			get_viewport().set_input_as_handled()
+			return
+		if event.keycode == KEY_ESCAPE:
+			_toggle_pause_menu()
+			get_viewport().set_input_as_handled()
+			return
 		if BuildConfig.is_development():
 			if event.keycode == KEY_1:
 				_switch_active_team(Team.USA)
@@ -1841,6 +1893,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _switch_active_team(team_id: int) -> void:
+	if _is_tutorial_mode():
+		_command_bar.show_status("Team switching is disabled during the tutorial.")
+		return
 	if not PlayerSides.can_control_team(team_id):
 		_command_bar.show_status(
 			"You control %s only." % PlayerSides.display_side_name()
@@ -1993,6 +2048,10 @@ func _is_survival_mode() -> bool:
 	return _game_state != null and _game_state.survival_mode
 
 
+func _is_tutorial_mode() -> bool:
+	return _game_state != null and _game_state.tutorial_mode
+
+
 func _apply_survival_camera_rotation() -> void:
 	## Survival uses the map default, then two extra quarter-turns vs other modes.
 	IsometricGrid.rotate_view_right()
@@ -2043,6 +2102,142 @@ func _configure_survival_ge_commanders() -> void:
 		if _game_state.command_hierarchy.get_team_id(player_id) != Team.GERMANY:
 			continue
 		_enable_survival_ai_commander(player_id)
+
+
+## ─── Tutorial Mode ──────────────────────────────────────────────────────────
+
+
+func _setup_tutorial_overlay() -> void:
+	_tutorial_overlay = TutorialOverlayClass.new()
+	_tutorial_overlay.skip_requested.connect(_on_tutorial_skip)
+	$UI.add_child(_tutorial_overlay)
+	_tutorial_overlay.set_visible_overlay(false)
+	_tutorial_controller.step_changed.connect(_on_tutorial_step_changed)
+	_tutorial_controller.tutorial_completed.connect(_on_tutorial_completed)
+
+
+func _open_tutorial_welcome_dialog() -> void:
+	var dialog := TutorialWelcomeDialogClass.new()
+	dialog.tutorial_started.connect(_on_tutorial_started)
+	$UI.add_child(dialog)
+	dialog.popup_centered()
+
+
+func _on_tutorial_started() -> void:
+	_tutorial_controller.advance()
+	## Soldier 1 is already selected by default — skip SELECT_SOLDIER automatically.
+	_tutorial_controller.notify_soldier_selected(TutorialControllerClass.TUTORIAL_SOLDIER_ID)
+	if _tutorial_overlay != null:
+		_tutorial_overlay.set_visible_overlay(true)
+		_tutorial_overlay.update_step(
+			_tutorial_controller.current_step,
+			TutorialControllerClass.STEP_COUNT,
+			_tutorial_controller.step_instruction(),
+		)
+	_apply_tutorial_button_mask()
+
+
+func _on_tutorial_skip() -> void:
+	_return_to_mode_select()
+
+
+func _on_tutorial_step_changed(new_step: int) -> void:
+	if _tutorial_overlay != null:
+		_tutorial_overlay.update_step(
+			new_step,
+			TutorialControllerClass.STEP_COUNT,
+			_tutorial_controller.step_instruction(),
+		)
+	_apply_tutorial_button_mask()
+
+
+func _on_tutorial_completed() -> void:
+	if _tutorial_overlay != null:
+		_tutorial_overlay.set_visible_overlay(false)
+	_open_tutorial_complete_dialog()
+
+
+func _open_tutorial_complete_dialog() -> void:
+	var dialog := TutorialCompleteDialogClass.new()
+	dialog.finished.connect(_return_to_mode_select)
+	$UI.add_child(dialog)
+	dialog.popup_centered()
+
+
+func _return_to_mode_select() -> void:
+	AudioManager.stop_ambient()
+	if _command_bar != null:
+		_command_bar.cleanup_chat()
+	get_tree().call_deferred("change_scene_to_file", "res://scenes/mode_select.tscn")
+
+
+func _toggle_pause_menu() -> void:
+	if _pause_menu != null and _pause_menu.visible:
+		_pause_menu.hide()
+		return
+	if _pause_menu != null:
+		_pause_menu.popup_centered()
+		return
+	var dlg := AcceptDialog.new()
+	dlg.title = "Paused"
+	dlg.ok_button_text = "Resume"
+	dlg.min_size = Vector2(280, 120)
+	CocUiTheme.apply_to(dlg)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	dlg.add_child(vbox)
+	var quit_btn := Button.new()
+	quit_btn.text = "Quit to Menu"
+	quit_btn.add_theme_font_size_override("font_size", 11)
+	quit_btn.pressed.connect(func():
+		dlg.hide()
+		if GameModeManager.is_local_multiplayer():
+			NetworkClient.send_leave_match()
+			NetworkClient.disconnect_from_server()
+		_return_to_mode_select()
+	)
+	vbox.add_child(quit_btn)
+	$UI.add_child(dlg)
+	_pause_menu = dlg
+	dlg.popup_centered()
+
+
+func _apply_tutorial_button_mask() -> void:
+	if _tutorial_controller == null:
+		return
+	var mask: Dictionary = _tutorial_controller.allowed_buttons()
+	var fireteam: Fireteam = _control_fireteam()
+	for i in range(fireteam.soldiers.size()):
+		var soldier_state: SoldierState = fireteam.soldiers[i]
+		if soldier_state.soldier_id == TutorialControllerClass.TUTORIAL_SOLDIER_ID:
+			_command_bar.apply_tutorial_button_mask(i, mask)
+		else:
+			_command_bar.apply_tutorial_button_mask(i, {})
+
+
+func _configure_tutorial_ge_commanders() -> void:
+	if _ai_framework == null or _game_state == null or _game_state.command_hierarchy == null:
+		return
+	for pid in _game_state.command_hierarchy.all_player_ids():
+		var player_id := int(pid)
+		if not _game_state.command_hierarchy.is_ai_player(player_id):
+			continue
+		if _game_state.command_hierarchy.get_team_id(player_id) != Team.GERMANY:
+			continue
+		_ai_framework.enable_commander(player_id)
+		var commander = _ai_framework.get_commander(player_id)
+		if commander != null:
+			commander.aggression = 0.5
+			commander.request_replan("tutorial_defend")
+
+
+func _tick_tutorial_mode() -> void:
+	if _tutorial_controller == null or _game_state == null or _session == null:
+		return
+	if _game_state.scenario_ended or _game_state.is_deployment_phase():
+		return
+	_tutorial_controller.process_tick(_game_state, _session)
 
 
 func _refresh_all_views() -> void:
@@ -2101,7 +2296,12 @@ func _refresh_enemy_spotting_visuals() -> void:
 				soldier_state.team_id == active_team
 				and soldier_state.soldier_id == active_fireteam.selected_soldier_id
 			)
-			view.apply_spotting_only(is_selected, _fog_visual_for_enemy(soldier_state))
+			var fog_visual := _fog_visual_for_enemy(soldier_state)
+			## Newly spotted: full sync so corner pose / facing computed while hidden is refreshed.
+			if fog_visual == Soldier.FogVisual.REVEALED and view.current_fog_visual() != Soldier.FogVisual.REVEALED:
+				_sync_soldier_view(soldier_state.team_id, soldier_state.soldier_id, is_selected)
+			else:
+				view.apply_spotting_only(is_selected, fog_visual)
 
 
 func _refresh_selection_marks() -> void:
@@ -2154,6 +2354,7 @@ func _sync_soldier_view(team_id: int, soldier_id: int, is_selected: bool = false
 			_map_data,
 			fire_aim_cell,
 		)
+		@warning_ignore("int_as_enum_without_cast")
 		idle_peek = corner.peek_side
 		idle_corner_cell = corner.corner_cell
 	view.sync_from_state(
@@ -2322,10 +2523,11 @@ func _refresh_armed_movement_views(soldier_id: int) -> void:
 
 func _refresh_command_bar() -> void:
 	var fireteam: Fireteam = _control_fireteam()
+	var md = _game_state.map_data if _game_state != null else null
 	for i in range(fireteam.soldiers.size()):
 		var soldier_state: SoldierState = fireteam.soldiers[i]
 		var hit_pct := _hit_pct_for_command_row(soldier_state)
-		_command_bar.sync_soldier_row(i, soldier_state, hit_pct)
+		_command_bar.sync_soldier_row(i, soldier_state, hit_pct, md)
 		## Human only interacts with locally owned fireteam soldiers.
 		var owned := _session.can_local_control_soldier(
 			soldier_state.team_id,
@@ -2335,16 +2537,18 @@ func _refresh_command_bar() -> void:
 			i,
 			owned and soldier_state.is_alive(),
 		)
+	_apply_tutorial_button_mask()
 
 
 ## Combat-scan path: ammo/stress/status only — skip expensive hit% LOS unless needed.
 func _refresh_command_bar_light() -> void:
 	var fireteam: Fireteam = _control_fireteam()
 	var need_hit := _should_update_hit_columns()
+	var md = _game_state.map_data if _game_state != null else null
 	for i in range(fireteam.soldiers.size()):
 		var soldier_state: SoldierState = fireteam.soldiers[i]
 		var hit_pct := _hit_pct_for_command_row(soldier_state) if need_hit else -1.0
-		_command_bar.sync_soldier_row(i, soldier_state, hit_pct)
+		_command_bar.sync_soldier_row(i, soldier_state, hit_pct, md)
 		var owned := _session.can_local_control_soldier(
 			soldier_state.team_id,
 			soldier_state.soldier_id,
@@ -2353,6 +2557,7 @@ func _refresh_command_bar_light() -> void:
 			i,
 			owned and soldier_state.is_alive(),
 		)
+	_apply_tutorial_button_mask()
 
 
 func _update_command_bar_hit_columns() -> void:
@@ -2567,6 +2772,8 @@ func _on_soldier_selected(soldier_id: int) -> void:
 		return
 	_control_fireteam().select_soldier(soldier_id)
 	_refresh_all_views()
+	if _tutorial_controller != null:
+		_tutorial_controller.notify_soldier_selected(soldier_id)
 
 
 ## Apply ActionResult to views, overlays, and status (presentation only).
@@ -2754,7 +2961,7 @@ func _snap_cell_for_soldier(state: SoldierState) -> Vector2i:
 	return state.grid_position
 
 
-func _make_move_context(cmd: MoveCommand) -> CommandContextClass:
+func _make_move_context(_cmd: MoveCommand) -> CommandContextClass:
 	var ctx := CommandContextClass.new()
 	## Keep pathfinding grid synced to the authoritative map (shared reference).
 	if _iso_map != null and _game_state != null and _game_state.map_data != null:
@@ -2881,12 +3088,20 @@ func _apply_grenade_command(target_cell: Vector2i) -> void:
 	cmd.soldier_id = _grenade_soldier_id
 	cmd.target_cell = target_cell
 
+	if GameModeManager.is_local_multiplayer():
+		_ensure_multiplayer_result_signals()
+		var net_result: ActionResultClass = await NetworkClient.submit_grenade_and_wait(cmd)
+		_on_network_grenade_thrown_result(net_result)
+		return
+
 	var result: ActionResultClass = CommandRouter.submit_command(
 		_game_state,
 		cmd,
 		_make_grenade_context(soldier_state),
 	)
 	_present_action_result(result)
+	if result.success and _tutorial_controller != null:
+		_tutorial_controller.notify_grenade_command(cmd.soldier_id)
 
 
 func _apply_squad_grenade_command(target_cell: Vector2i) -> void:
@@ -2910,11 +3125,16 @@ func _apply_squad_grenade_command(target_cell: Vector2i) -> void:
 		cmd.team_id = _session.active_team_id
 		cmd.soldier_id = soldier_state.soldier_id
 		cmd.target_cell = target_cell
-		var result: ActionResultClass = CommandRouter.submit_command(
-			_game_state,
-			cmd,
-			_make_grenade_context(soldier_state),
-		)
+		var result: ActionResultClass
+		if GameModeManager.is_local_multiplayer():
+			_ensure_multiplayer_result_signals()
+			result = await NetworkClient.submit_grenade_and_wait(cmd)
+		else:
+			result = CommandRouter.submit_command(
+				_game_state,
+				cmd,
+				_make_grenade_context(soldier_state),
+			)
 		last_result = result
 		if result.success:
 			thrown += 1
@@ -2963,6 +3183,14 @@ func _grenade_preview_shooter() -> SoldierState:
 
 func _apply_move_command(cmd: MoveCommand) -> void:
 	if GameModeManager.is_local_multiplayer():
+		if (
+			_game_state.locks_deployment_zone()
+			and not _game_state.map_data.is_deployment_cell(cmd.team_id, cmd.target_cell)
+		):
+			_present_action_result(
+				ActionResultClass.fail("Stay in the deployment zone until the countdown ends.")
+			)
+			return
 		_ensure_multiplayer_result_signals()
 		var net_result: ActionResultClass = await NetworkClient.submit_move_and_wait(cmd)
 		_on_network_move_result(net_result, "")
@@ -2981,6 +3209,8 @@ func _apply_move_command(cmd: MoveCommand) -> void:
 		var soldier_state: SoldierState = _game_state.get_soldier(order.team_id, order.soldier_id)
 		_log_move_order(cmd.target_cell, order.path, soldier_state)
 	_present_action_result(result)
+	if result.success and _tutorial_controller != null:
+		_tutorial_controller.notify_move_command(cmd.soldier_id, cmd.movement_mode)
 
 
 func _on_network_move_result(result: ActionResultClass, _request_id: String) -> void:
@@ -3038,8 +3268,28 @@ func _ensure_multiplayer_result_signals() -> void:
 		NetworkClient.target_sync_received.connect(_on_network_target_sync)
 	if not NetworkClient.combat_shots_received.is_connected(_on_network_combat_shots):
 		NetworkClient.combat_shots_received.connect(_on_network_combat_shots)
-	if not NetworkClient.combat_status_received.is_connected(_on_network_combat_status):
-		NetworkClient.combat_status_received.connect(_on_network_combat_status)
+	if not NetworkClient.grenade_thrown_received.is_connected(_on_network_grenade_thrown):
+		NetworkClient.grenade_thrown_received.connect(_on_network_grenade_thrown)
+	if not NetworkClient.grenade_explode_received.is_connected(_on_network_grenade_explode):
+		NetworkClient.grenade_explode_received.connect(_on_network_grenade_explode)
+	if not NetworkClient.scenario_time_received.is_connected(_on_network_scenario_time):
+		NetworkClient.scenario_time_received.connect(_on_network_scenario_time)
+	if not NetworkClient.vp_update_received.is_connected(_on_network_vp_update):
+		NetworkClient.vp_update_received.connect(_on_network_vp_update)
+	if not NetworkClient.deployment_ended_received.is_connected(_on_network_deployment_ended):
+		NetworkClient.deployment_ended_received.connect(_on_network_deployment_ended)
+	if not NetworkClient.match_ended_received.is_connected(_on_network_match_ended):
+		NetworkClient.match_ended_received.connect(_on_network_match_ended)
+	if not NetworkClient.kicked_from_server.is_connected(_on_kicked_from_server):
+		NetworkClient.kicked_from_server.connect(_on_kicked_from_server)
+	if not NetworkClient.player_disconnected_received.is_connected(_on_opponent_disconnected):
+		NetworkClient.player_disconnected_received.connect(_on_opponent_disconnected)
+	if not NetworkClient.player_reconnected_received.is_connected(_on_opponent_reconnected):
+		NetworkClient.player_reconnected_received.connect(_on_opponent_reconnected)
+	if not NetworkClient.reconnect_started.is_connected(_on_reconnect_started):
+		NetworkClient.reconnect_started.connect(_on_reconnect_started)
+	if not NetworkClient.reconnect_failed.is_connected(_on_reconnect_failed):
+		NetworkClient.reconnect_failed.connect(_on_reconnect_failed)
 
 
 func _apply_network_face_result(result: ActionResultClass) -> void:
@@ -3112,18 +3362,221 @@ func _on_network_combat_shots(payload: Dictionary) -> void:
 	_refresh_command_bar()
 
 
-func _on_network_combat_status(payload: Dictionary) -> void:
-	AuthoritativeSyncClass.apply_combat_status(_game_state, payload)
-	for raw in payload.get("updates", []):
+func _on_network_grenade_thrown(result: ActionResultClass) -> void:
+	_on_network_grenade_thrown_result(result)
+
+
+func _on_network_grenade_thrown_result(result: ActionResultClass) -> void:
+	if result == null or not result.success:
+		if result != null and not result.status_message.is_empty():
+			_command_bar.show_status(result.status_message)
+		return
+	for update in result.face_updates:
+		var soldier: SoldierState = _game_state.get_soldier(
+			int(update.get("team_id", -1)), int(update.get("soldier_id", -1))
+		)
+		if soldier != null:
+			soldier.facing_direction = update.get("facing", soldier.facing_direction)
+	for halt in result.movement_halts:
+		var soldier: SoldierState = _game_state.get_soldier(
+			int(halt.get("team_id", -1)), int(halt.get("soldier_id", -1))
+		)
+		if soldier != null:
+			var snap: Variant = halt.get("snap_cell", null)
+			if snap is Vector2i:
+				soldier.grid_position = snap as Vector2i
+				soldier.clear_path()
+	_present_action_result(result)
+	_refresh_command_bar()
+
+
+func _on_network_grenade_explode(payload: Dictionary) -> void:
+	var result: ActionResultClass = AuthoritativeSyncClass.apply_grenade_explode(_game_state, payload)
+	_present_action_result(result)
+	_invalidate_fog_cache()
+	_refresh_enemy_spotting_visuals()
+	_refresh_command_bar()
+
+
+func _on_network_deployment_ended() -> void:
+	if _game_state == null:
+		return
+	if _game_state.is_deployment_phase():
+		_game_state.begin_running_phase()
+		_on_timed_deployment_finished()
+
+
+func _on_network_scenario_time(payload: Dictionary) -> void:
+	if _game_state == null:
+		return
+	RejoinStoreClass.touch()
+	_game_state.scenario_time_remaining_sec = float(payload.get("timeRemainingSec", 0.0))
+	if payload.has("usaKillPoints"):
+		_game_state.team_kill_points[Team.USA] = int(payload.get("usaKillPoints", 0))
+	if payload.has("germanyKillPoints"):
+		_game_state.team_kill_points[Team.GERMANY] = int(payload.get("germanyKillPoints", 0))
+	var stress_changed := false
+	for raw in payload.get("stress", []):
 		if not raw is Dictionary:
 			continue
-		var update: Dictionary = raw
-		_sync_soldier_view(
-			int(update.get("teamId", update.get("team_id", -1))),
-			int(update.get("soldierId", update.get("soldier_id", -1))),
-			false,
-		)
-	_refresh_command_bar()
+		var entry: Dictionary = raw
+		var soldier: SoldierState = _game_state.get_soldier(int(entry.get("teamId", -1)), int(entry.get("soldierId", -1)))
+		if soldier == null or soldier.is_dead:
+			continue
+		var stress := float(entry.get("stress", soldier.stress))
+		if not is_equal_approx(stress, soldier.stress):
+			soldier.stress = stress
+			stress_changed = true
+	if stress_changed:
+		_refresh_command_bar_light()
+	var deploy_time := float(payload.get("deployTimeRemainingSec", -1.0))
+	if deploy_time > 0.0:
+		if not _game_state.timed_deployment:
+			_game_state.begin_timed_deployment(deploy_time)
+		else:
+			_game_state.deployment_time_remaining_sec = deploy_time
+		_sync_deployment_hud()
+	elif _game_state.is_deployment_phase() and _game_state.timed_deployment:
+		_game_state.begin_running_phase()
+		_on_timed_deployment_finished()
+	var rem_i := int(floor(_game_state.time_remaining()))
+	if rem_i != _last_scenario_hud_sec:
+		_last_scenario_hud_sec = rem_i
+		_refresh_scenario_hud()
+
+
+func _on_network_vp_update(payload: Dictionary) -> void:
+	if _game_state == null or _game_state.map_data == null:
+		return
+	var entries: Array = payload.get("entries", [])
+	for server_entry in entries:
+		if not server_entry is Dictionary:
+			continue
+		var sx := int(server_entry.get("x", -999))
+		var sy := int(server_entry.get("y", -999))
+		for local_entry in _game_state.map_data.victory_points:
+			if not local_entry is Dictionary:
+				continue
+			if int(local_entry.get("x", -999)) == sx and int(local_entry.get("y", -999)) == sy:
+				var prev_holder := str(local_entry.get("holder", ""))
+				var new_holder := str(server_entry.get("holder", prev_holder))
+				if prev_holder != new_holder:
+					local_entry["holder"] = new_holder
+					GameLog.log_system(
+						"[VictoryPoint] %s captured (was %s)"
+						% [new_holder, prev_holder]
+					)
+				local_entry["capture_progress"] = float(server_entry.get("captureProgress", 0.0))
+				local_entry["capturing_side"] = str(server_entry.get("capturingSide", ""))
+				break
+	if _world != null and _world.victory_point_layer != null:
+		_world.victory_point_layer.queue_redraw()
+	_refresh_scenario_hud()
+
+
+func _on_network_match_ended(payload: Dictionary) -> void:
+	_stop_reconnect_countdown()
+	RejoinStoreClass.clear()
+	if _game_state == null:
+		return
+	## Apply authoritative end state from the server.
+	_game_state.scenario_ended = true
+	_game_state.end_cause = int(payload.get("endCause", payload.get("end_cause", 4)))
+	_game_state.winner = int(payload.get("winner", 0))
+	_game_state.match_phase = 2 ## ENDED
+	_game_state.team_kill_points[Team.USA] = int(payload.get("usaKillPoints", payload.get("usa_kill_points", 0)))
+	_game_state.team_kill_points[Team.GERMANY] = int(payload.get("germanyKillPoints", payload.get("germany_kill_points", 0)))
+	_game_state.team_terrain_points[Team.USA] = int(payload.get("usaTerrainPoints", payload.get("usa_terrain_points", 0)))
+	_game_state.team_terrain_points[Team.GERMANY] = int(payload.get("germanyTerrainPoints", payload.get("germany_terrain_points", 0)))
+	_game_state.team_kill_counts[Team.USA] = int(payload.get("usaKills", payload.get("usa_kills", 0)))
+	_game_state.team_kill_counts[Team.GERMANY] = int(payload.get("germanyKills", payload.get("germany_kills", 0)))
+	## PP earned this match (from server, Phase 13)
+	_game_state.team_pp_earned[Team.USA] = int(payload.get("usaPPEarned", 0))
+	_game_state.team_pp_earned[Team.GERMANY] = int(payload.get("germanyPPEarned", 0))
+	_on_scenario_ended()
+
+
+func _on_kicked_from_server(reason: String) -> void:
+	GameLog.log_system("[Main] Kicked from server: %s" % reason)
+	_stop_reconnect_countdown()
+	RejoinStoreClass.clear()
+	NetworkClient.disconnect_from_server()
+	# Set game state to ended so the debrief can open
+	if _game_state != null:
+		_game_state.scenario_ended = true
+		_game_state.end_cause = 5 # END_CAUSE_FORFEIT
+		# The kicked player loses
+		var my_team := PlayerSides.assigned_team_id
+		if my_team == Team.USA:
+			_game_state.winner = 2 # WINNER_GERMANY
+		else:
+			_game_state.winner = 1 # WINNER_USA
+		_game_state.match_phase = 2 # ENDED
+	if _command_bar != null:
+		_command_bar.append_chat_system("KICKED: %s" % reason)
+		_command_bar.show_status("You were kicked: %s" % reason)
+	# Open debrief after a short delay (same pattern as normal match end)
+	get_tree().create_timer(1.0).timeout.connect(_open_mission_debrief_dialog)
+
+
+func _on_opponent_disconnected(side_name: String, reconnect_window_sec: int) -> void:
+	if _command_bar != null:
+		_command_bar.append_chat_system("OPPONENT DISCONNECTED: %s player lost connection. Waiting %ds for reconnect." % [side_name, reconnect_window_sec])
+	_reconnect_countdown_sec = reconnect_window_sec
+	_update_reconnect_countdown_status()
+	_start_reconnect_countdown()
+
+
+func _on_opponent_reconnected(side_name: String) -> void:
+	_stop_reconnect_countdown()
+	if _command_bar != null:
+		_command_bar.append_chat_system("OPPONENT RECONNECTED: %s player is back." % side_name)
+		_command_bar.show_status("Opponent reconnected. Match continues.")
+
+
+func _on_reconnect_started() -> void:
+	if _command_bar != null:
+		_command_bar.append_chat_system("CONNECTION LOST: Attempting to reconnect...")
+		_command_bar.show_status("Connection lost — reconnecting...")
+
+
+func _on_reconnect_failed() -> void:
+	_stop_reconnect_countdown()
+	GameLog.log_system("[Main] Reconnect failed — returning to lobby.")
+	NetworkClient.disconnect_from_server()
+	if _command_bar != null:
+		_command_bar.show_status("Reconnect failed. Returning to lobby.")
+		_command_bar.cleanup_chat()
+	get_tree().call_deferred("change_scene_to_file", "res://scenes/lobby_browser.tscn")
+
+
+func _start_reconnect_countdown() -> void:
+	_stop_reconnect_countdown()
+	_reconnect_countdown_timer = Timer.new()
+	_reconnect_countdown_timer.wait_time = 1.0
+	_reconnect_countdown_timer.timeout.connect(_on_reconnect_countdown_tick)
+	add_child(_reconnect_countdown_timer)
+	_reconnect_countdown_timer.start()
+
+
+func _stop_reconnect_countdown() -> void:
+	if _reconnect_countdown_timer != null:
+		_reconnect_countdown_timer.stop()
+		_reconnect_countdown_timer.queue_free()
+		_reconnect_countdown_timer = null
+
+
+func _on_reconnect_countdown_tick() -> void:
+	_reconnect_countdown_sec -= 1
+	if _reconnect_countdown_sec <= 0:
+		_stop_reconnect_countdown()
+		return
+	_update_reconnect_countdown_status()
+
+
+func _update_reconnect_countdown_status() -> void:
+	if _command_bar != null:
+		_command_bar.show_status("Opponent disconnected - waiting for reconnect (%ds)." % _reconnect_countdown_sec)
 
 
 func _on_network_target_sync(payload: Dictionary) -> void:
@@ -3148,6 +3601,8 @@ func _apply_face_command(cmd: FaceCommand) -> void:
 	var result: ActionResultClass = CommandRouter.submit_command(_game_state, cmd)
 	if result.success:
 		_sync_face_soldier_views()
+		if _tutorial_controller != null:
+			_tutorial_controller.notify_face_command(cmd.soldier_id)
 	_present_action_result(result)
 
 
@@ -3209,6 +3664,8 @@ func _apply_face_at_tile(target_cell: Vector2i, aim_world: Vector2) -> void:
 			_face_manual_aim_world = aim_world
 		if GameModeManager.is_local_multiplayer():
 			_sync_face_soldier_views()
+		if _tutorial_controller != null:
+			_tutorial_controller.notify_face_command(face_cmd.soldier_id)
 
 
 func _apply_face_enemy_fire(aim_world: Vector2, clicked_soldier: SoldierState) -> void:
@@ -3241,6 +3698,8 @@ func _apply_face_enemy_fire(aim_world: Vector2, clicked_soldier: SoldierState) -
 		_face_manual_aim_cell = clicked_soldier.grid_position
 		_face_manual_aim_world = aim_world
 		_sync_face_soldier_views()
+		if _tutorial_controller != null:
+			_tutorial_controller.notify_face_command(face_cmd.soldier_id)
 
 	var fire_shooters: Array[SoldierState] = []
 	for soldier_state in soldiers:
@@ -3313,6 +3772,8 @@ func _apply_position_command(cmd: PositionCommand) -> void:
 			_move_targeting = false
 			_squad_move_targeting = false
 	_present_action_result(result)
+	if result.success and _tutorial_controller != null:
+		_tutorial_controller.notify_position_changed(cmd.soldier_id, cmd.position_state)
 
 
 func _on_fire_control_change_requested(soldier_id: int, fire_control_state: int) -> void:
@@ -3328,6 +3789,7 @@ func _on_fire_control_change_requested(soldier_id: int, fire_control_state: int)
 				continue
 			if not _session.can_local_control_soldier(soldier_state.team_id, soldier_state.soldier_id):
 				continue
+			@warning_ignore("confusable_local_declaration")
 			var cmd := FireControlCommandClass.new()
 			cmd.team_id = _session.active_team_id
 			cmd.soldier_id = soldier_state.soldier_id
@@ -3389,6 +3851,8 @@ func _apply_fire_control_command(cmd: FireControlCommandClass) -> void:
 		return
 	var result: ActionResultClass = CommandRouter.submit_command(_game_state, cmd)
 	_present_action_result(result)
+	if result.success and _tutorial_controller != null:
+		_tutorial_controller.notify_fire_control_changed(cmd.soldier_id, cmd.fire_control_state)
 
 
 func _on_position_change_requested(soldier_id: int, position_state: int) -> void:
@@ -3407,6 +3871,7 @@ func _on_position_change_requested(soldier_id: int, position_state: int) -> void
 				continue
 			if not _session.can_local_control_soldier(soldier_state.team_id, soldier_state.soldier_id):
 				continue
+			@warning_ignore("confusable_local_declaration")
 			var cmd := PositionCommand.new()
 			cmd.team_id = _session.active_team_id
 			cmd.soldier_id = soldier_state.soldier_id
@@ -3538,6 +4003,8 @@ func _apply_fire_at_aim(
 		_keep_fire_at_targeting()
 		if not result.status_message.is_empty():
 			_command_bar.show_status(result.status_message)
+		if _tutorial_controller != null:
+			_tutorial_controller.notify_fire_at_command(cmd.soldier_id)
 
 
 func _keep_fire_at_targeting() -> void:
@@ -3553,6 +4020,7 @@ func _finalize_shot_result(
 	if result.fired:
 		GameplayPolicies.fire_anim.note_authoritative_shot()
 		if shooter != null:
+			AudioManager.play_weapon_fire(shooter.weapon_id)
 			var shooter_view: Soldier = _get_view(shooter.team_id, shooter.soldier_id)
 			if shooter_view != null:
 				var fire_aim := (
@@ -3579,6 +4047,8 @@ func _finalize_shot_result(
 		if target != null:
 			_spawn_shot_tracers(shooter, target, maxi(result.tracer_count, 1))
 			result.messages.append("Tracer created")
+		if _tutorial_controller != null and shooter != null:
+			_tutorial_controller.notify_soldier_fired(shooter.soldier_id)
 
 	if result.killed and target != null:
 		var threat_step := shooter.grid_position - target.grid_position
@@ -3636,9 +4106,21 @@ func _on_soldier_step_reached(_team_id: int, _soldier_id: int, _tile: Vector2i, 
 	pass
 
 
-func _on_soldier_movement_finished(_team_id: int, _soldier_id: int) -> void:
+func _on_soldier_movement_finished(team_id: int, soldier_id: int) -> void:
 	## Presentation reached the dest (MP sim may have finished earlier). Drop that diamond.
 	_sync_run_to_destination_overlay()
+	## The sim's completion sync can land while the run anim is still playing, so the
+	## corner-hug idle was never picked. Re-sync once the sprite has actually stopped.
+	if _game_state == null or _session == null:
+		return
+	var state: SoldierState = _game_state.get_soldier(team_id, soldier_id)
+	if state == null or state.is_moving or not state.is_alive():
+		return
+	var is_selected: bool = (
+		team_id == _session.active_team_id
+		and soldier_id == _control_fireteam().selected_soldier_id
+	)
+	_sync_soldier_view(team_id, soldier_id, is_selected)
 
 
 func _on_soldier_stance_transition_finished(

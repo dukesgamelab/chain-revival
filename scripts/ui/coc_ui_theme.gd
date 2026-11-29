@@ -17,7 +17,7 @@ const TEXT_DISABLED := Color("606060")
 const TEXT_MUTED := Color("1A1A1A")
 const TEXT_STATUS_RED := Color("C00000")
 const TEXT_CHAT_SYSTEM := Color("CC0000")
-const CHAT_BG := Color("FFFFFF")
+const CHAT_BG := Color("1A1A1A")
 const SELECTED_TINT := Color(0.92, 0.92, 0.85, 1.0)
 const FONT_PATH := "res://assets/ui/fonts/tahoma.ttf"
 const FONT_FALLBACK_PATH := "res://assets/ui/fonts/microsoft_sans_serif.ttf"
@@ -179,7 +179,7 @@ static func chat_input_style() -> StyleBoxFlat:
 		return _chat_input_cached
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = CHAT_BG
-	sb.border_color = Color("404040")
+	sb.border_color = Color("555555")
 	sb.set_border_width_all(1)
 	sb.content_margin_left = 4
 	sb.content_margin_top = 2
@@ -242,6 +242,11 @@ static func grenade_button_style(pressed: bool, hover: bool, disabled: bool = fa
 	## grenade_button.png uses the same bevel as blank_button.png. Keep that
 	## frame, and draw the grenade as an icon so it is not stretched with it.
 	return blank_button_style(pressed, hover, disabled)
+
+
+## The grenade is a separate capped icon, so toolbar growth does not resize it.
+static func apply_grenade_layout_scale(_scale_x: float, _scale_y: float) -> void:
+	pass
 
 
 static func _style_key(pressed: bool, hover: bool, disabled: bool) -> String:

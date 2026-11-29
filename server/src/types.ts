@@ -68,11 +68,10 @@ export interface SoldierSnapshot {
   ammoCurrent: number;
   fireReadyAfterMsec: number;
   lastShotMsec: number;
-  stress: number;
-  stunnedUntilMsec: number;
-  standOnStunRecovery: boolean;
   deathSpriteFamily: string;
   stanceAtDeath: number;
+  stress: number;
+  grenadeCount: number;
 }
 
 export interface TargetUpdatePayload {
@@ -114,12 +113,20 @@ export interface MatchSnapshot {
   type: "match_snapshot";
   matchId: string;
   mapId: string;
+  mapDisplayName?: string;
+  supportedTeamSizes?: number[];
   simMsec: number;
   tickId: number;
   simRunning: boolean;
   matchPhase: string;
   soldiers: SoldierSnapshot[];
   visibility: VisibilitySidePayload[];
+  /** Scenario clock and scoring state for reconnect sync. */
+  scenarioTimeRemainingSec?: number;
+  scenarioElapsedSec?: number;
+  scenarioEnded?: boolean;
+  usaTotalPoints?: number;
+  germanyTotalPoints?: number;
 }
 
 export interface MoveOrderPayload {
@@ -209,7 +216,7 @@ export interface MovementTickPayload {
     tile: Vec2i;
     stepDelta: Vec2i;
   }>;
-  movementCompletions: Array<{ teamId: number; soldierId: number }>;
+  movementCompletions: Array<{ teamId: number; soldierId: number; facing: Vec2i }>;
 }
 
 export interface MoveCommandIntent {
@@ -255,6 +262,15 @@ export interface FireAtCommandIntent {
   aimWorld?: Vec2i | null;
 }
 
+export interface GrenadeCommandIntent {
+  type: "grenade_command";
+  matchId: string;
+  requestId: string;
+  teamId: number;
+  soldierId: number;
+  targetCell: Vec2i;
+}
+
 export interface CombatShotPayload {
   shotId: number;
   shooterTeamId: number;
@@ -285,6 +301,8 @@ export interface CombatShotPayload {
   stanceAtDeath?: number;
   movementHalt?: Vec2i;
   hitBreakdown?: Record<string, number> | object;
+  /** Target's stress level after this shot's suppression was applied. */
+  targetStress?: number;
   messages: string[];
 }
 
@@ -294,31 +312,6 @@ export interface CombatShotsPayload {
   simMsec: number;
   tickId: number;
   shots: CombatShotPayload[];
-}
-
-export interface CombatStatusUpdate {
-  teamId: number;
-  soldierId: number;
-  stress: number;
-  stressBand: number;
-  receivedSuppression: boolean;
-  stunnedUntilMsec: number;
-  isStunned: boolean;
-  standOnStunRecovery: boolean;
-  positionState: number;
-  movementMode: number;
-  isMoving: boolean;
-  engagedTargetTeamId: number;
-  engagedTargetSoldierId: number;
-  sustainedFire: boolean;
-}
-
-export interface CombatStatusPayload {
-  type: "combat_status";
-  matchId: string;
-  simMsec: number;
-  tickId: number;
-  updates: CombatStatusUpdate[];
 }
 
 export interface FireAtResultPayload {

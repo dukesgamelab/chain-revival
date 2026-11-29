@@ -5,14 +5,14 @@
 
 import { facingName, teamDisplayName, towardCell, towardWorldPoint } from "./facing";
 import type { GameState } from "./game_state";
-import { evaluate, LOS_BLOCKED } from "./los";
+import { cornerWatchFacing, evaluate, LOS_BLOCKED } from "./los";
 import { speedMultiplier, stepCostMsec } from "./movement_policy";
 import { beginFirePrep } from "./fire_prep";
 import { combatRange } from "./hit_resolution";
 import { canAssignManualPriority, canSpot } from "./perception";
+import { isStressPanicked, movementModifier } from "./stress_accuracy";
 import { findPath } from "./pathfinder";
 import type { SoldierState } from "./soldier_state";
-import { isPanicked, movementModifier } from "./stress_accuracy";
 import {
   FIRE_AT_WILL,
   FIRE_HOLD,
@@ -82,6 +82,7 @@ export function executeMove(
   gameState: GameState,
   cmd: MoveCommandIntent,
   actingTeamId: number,
+  deploymentLocked = false,
 ): ActionResult {
   if (cmd.teamId !== actingTeamId) {
     return fail("That soldier is not under your control.");
@@ -96,7 +97,11 @@ export function executeMove(
   }
 
   if (cmd.scope === MOVE_SCOPE_SQUAD) {
-    return executeSquadMove(gameState, cmd, target);
+    return executeSquadMove(gameState, cmd, target, deploymentLocked);
+  }
+
+  if (deploymentLocked && !gameState.map.isDeploymentCell(actingTeamId, target)) {
+    return fail("Stay in the deployment zone until the countdown ends.");
   }
 
   const soldier = gameState.getSoldier(cmd.teamId, cmd.soldierId);
@@ -106,6 +111,13 @@ export function executeMove(
   const resolved = resolveMoveOrder(soldier, cmd.movementMode, gameState.clock.getTicksMsec());
   if (resolved.rejected) {
     return fail(resolved.message);
+  }
+
+  if (alreadyHeadingTo(soldier, target)) {
+    return emptyAction(
+      true,
+      `Soldier ${cmd.soldierId} is already moving to (${target.x}, ${target.y})`,
+    );
   }
 
   const result = emptyAction();
@@ -126,6 +138,7 @@ function executeSquadMove(
   gameState: GameState,
   cmd: MoveCommandIntent,
   squadTarget: Vec2i,
+  deploymentLocked: boolean,
 ): ActionResult {
   const now = gameState.clock.getTicksMsec();
   const orderable: SoldierState[] = [];
@@ -157,10 +170,17 @@ function executeSquadMove(
 
   for (const soldier of orderable) {
     const resolved = resolveMoveOrder(soldier, cmd.movementMode, now);
-    standUpForLocomotion(soldier, resolved.mode, result);
     const memberRef = formationRefs.get(soldier.soldierId) as Vec2i;
     const offset = vec(memberRef.x - anchorPos.x, memberRef.y - anchorPos.y);
     const memberTarget = squadRelativeCell(gameState, squadTarget, offset);
+    if (deploymentLocked && !gameState.map.isDeploymentCell(cmd.teamId, memberTarget)) {
+      continue;
+    }
+    if (alreadyHeadingTo(soldier, memberTarget)) {
+      ordered += 1;
+      continue;
+    }
+    standUpForLocomotion(soldier, resolved.mode, result);
     let assigned = false;
     if (leadPath.length > 0 && leadStart.x > -900) {
       assigned = assignTranslatedSquadPath(
@@ -290,6 +310,9 @@ function assignMovePath(
   if (vecEq(target, start) || !gameState.map.isWalkable(target)) {
     return false;
   }
+  if (alreadyHeadingTo(soldier, target)) {
+    return false;
+  }
   const path = findPath(gameState.map, start, target);
   if (path.length < 2) {
     return false;
@@ -299,19 +322,18 @@ function assignMovePath(
       return false;
     }
   }
-  if (soldier.isMoving) {
-    result.movementHalts.push({
-      teamId: soldier.teamId,
-      soldierId: soldier.soldierId,
-      snapCell: { ...soldier.gridPosition },
-    });
-    soldier.clearPath();
-  }
   soldier.movementMode = mode;
   const speedMult = speedMultiplier(mode) * movementModifier(soldier.stress);
   soldier.assignPath(path, speedMult);
   pushMoveOrder(result, soldier, path, speedMult);
   return true;
+}
+
+function alreadyHeadingTo(soldier: SoldierState, target: Vec2i): boolean {
+  if (!soldier.isMoving || soldier.currentPath.length === 0) {
+    return false;
+  }
+  return vecEq(soldier.currentPath[soldier.currentPath.length - 1], target);
 }
 
 function assignTranslatedSquadPath(
@@ -359,14 +381,6 @@ function assignTranslatedSquadPath(
   if (!vecEq(path[path.length - 1], memberTarget)) {
     return false;
   }
-  if (soldier.isMoving) {
-    result.movementHalts.push({
-      teamId: soldier.teamId,
-      soldierId: soldier.soldierId,
-      snapCell: { ...soldier.gridPosition },
-    });
-    soldier.clearPath();
-  }
   soldier.movementMode = mode;
   const speedMult = speedMultiplier(mode) * movementModifier(soldier.stress);
   soldier.assignPath(path, speedMult);
@@ -393,7 +407,7 @@ function advanceSoldier(
   result: ActionResult,
 ): void {
   if (soldier.currentPath.length < 2 || soldier.pathIndex <= 0) {
-    completeMove(soldier, result);
+    completeMove(gameState, soldier, result);
     return;
   }
   soldier.moveAccumMsec += tickMsec;
@@ -402,11 +416,11 @@ function advanceSoldier(
     const from = soldier.currentPath[soldier.pathIndex - 1];
     const to = soldier.currentPath[soldier.pathIndex];
     if (gameState.map.isBlocked(to)) {
-      completeMove(soldier, result);
+      completeMove(gameState, soldier, result);
       return;
     }
     if (chebyshev(from, to) > 1) {
-      completeMove(soldier, result);
+      completeMove(gameState, soldier, result);
       return;
     }
     const stepDelta = vec(to.x - from.x, to.y - from.y);
@@ -426,7 +440,7 @@ function advanceSoldier(
     gameState.markPerceptionDirty();
     soldier.pathIndex += 1;
     if (soldier.pathIndex >= soldier.currentPath.length) {
-      completeMove(soldier, result);
+      completeMove(gameState, soldier, result);
       return;
     }
     soldier.moveStepCostMsec = stepCostMsec(
@@ -437,11 +451,20 @@ function advanceSoldier(
   }
 }
 
-function completeMove(soldier: SoldierState, result: ActionResult): void {
+function completeMove(gameState: GameState, soldier: SoldierState, result: ActionResult): void {
   soldier.clearPath();
+  // Settling at a corner: look down the side of the building, not the run direction.
+  if (!soldier.isEngaged()) {
+    const watch = cornerWatchFacing(soldier.gridPosition, gameState.map);
+    if (watch !== null) {
+      soldier.facing = watch;
+      gameState.markPerceptionDirty();
+    }
+  }
   result.movementCompletions.push({
     teamId: soldier.teamId,
     soldierId: soldier.soldierId,
+    facing: { ...soldier.facing },
   });
 }
 
@@ -690,7 +713,7 @@ export function executeFireAt(
       firstNotice = firstNotice || "Soldier is stunned and cannot fire.";
       continue;
     }
-    if (isPanicked(shooter.stress)) {
+    if (isStressPanicked(shooter.stress)) {
       firstNotice = firstNotice || "Soldier is panicked and ignores the order.";
       continue;
     }
@@ -767,10 +790,6 @@ function executeFireAtFaceOnly(
     }
     if (shooter.isStunned(now)) {
       firstNotice = firstNotice || "Soldier is stunned and cannot fire.";
-      continue;
-    }
-    if (isPanicked(shooter.stress)) {
-      firstNotice = firstNotice || "Soldier is panicked and ignores the order.";
       continue;
     }
     haltSoldierIfMoving(shooter, result);

@@ -1,4 +1,7 @@
-/** Authoritative aim, fire, hit/death, suppression, recovery, and stun scan. */
+/**
+ * Authoritative aim / fire / kill + suppression gain/decay.
+ * Port of CombatSystem resolve_shot, apply_suppression_from_shot, recover_stress_tick.
+ */
 
 import type { GameState } from "./game_state";
 import { towardCell } from "./facing";
@@ -10,36 +13,31 @@ import {
   LETHALITY_MULTIPLIER,
   weaponFor,
 } from "./hit_resolution";
-import { evaluate, LOS_BLOCKED } from "./los";
+import { evaluate, LOS_BLOCKED, type LosResult } from "./los";
 import { COVER_COMPLETE, COVER_MODERATE } from "./map_objects";
 import {
+  COMBAT_SCAN_TICKS,
   findBestAutoTarget,
+  findSustainedTarget,
   isAutoTargetValid,
   isPriorityTrackable,
   TARGET_LOST_GRACE_MSEC,
 } from "./perception";
 import type { SoldierState } from "./soldier_state";
 import {
-  decayStress,
+  applyStressDecay,
   fireDelayModifier,
   MAX_STRESS,
   MODERATE_COVER_SUPPRESSION_MULT,
   PRONE_SUPPRESSION_MULT,
-  stressBand,
-  suppressionGain,
+  rangeSuppressionGainRuntime,
 } from "./stress_accuracy";
-import {
-  FIRE_AT_WILL,
-  POSITION_DOWN,
-  type CombatShotPayload,
-  type CombatStatusUpdate,
-  type Vec2i,
-} from "./types";
+import { onSoldierKilled } from "./scenario_rules";
+import { FIRE_AT_WILL, POSITION_DOWN, type CombatShotPayload, type Vec2i } from "./types";
 import { ammoCost, effectiveWeaponRange } from "./weapons";
 
 export interface CombatTickResult {
   shots: CombatShotPayload[];
-  statusUpdates: CombatStatusUpdate[];
 }
 
 export { beginFirePrep } from "./fire_prep";
@@ -73,7 +71,7 @@ export function resolveShot(
   autoEngagement: boolean,
 ): CombatShotPayload {
   const shot = emptyShot(state, shooter, target);
-  if (shooter.isDead || shooter.isMoving || shooter.isStunned(state.clock.getTicksMsec())) {
+  if (shooter.isDead || shooter.isMoving) {
     return shot;
   }
   if (!isFirePrepComplete(state, shooter)) {
@@ -132,8 +130,6 @@ export function resolveShot(
   shot.ammoCurrent = shooter.ammoCurrent;
   shot.fireReadyAfterMsec = shooter.fireReadyAfterMsec;
 
-  applySuppressionFromShot(shooter, target, weapon, los);
-
   if (los.targetUsingWallCover) {
     shot.hadCover = true;
     return shot;
@@ -159,12 +155,22 @@ export function resolveShot(
     shot.hit = true;
     applyKill(state, shooter, target, shot);
   }
+
+  // Apply suppression to target from this shot (hit or miss).
+  if (!target.isDead) {
+    applySuppressionFromShot(state, shooter, target, los);
+  }
+
+  shot.targetStress = target.stress;
   void autoEngagement;
   return shot;
 }
 
 export function tryEngagedFire(state: GameState, shooter: SoldierState): CombatShotPayload | null {
   if (shooter.isDead || shooter.isMoving || shooter.isStunned(state.clock.getTicksMsec())) {
+    return null;
+  }
+  if (shooter.hasPendingGrenade()) {
     return null;
   }
   if (!shooter.sustainedFire) {
@@ -197,6 +203,9 @@ export function tryEngagedFire(state: GameState, shooter: SoldierState): CombatS
 
 export function tryAutoEngagement(state: GameState, shooter: SoldierState): CombatShotPayload | null {
   if (shooter.isDead || shooter.isMoving || shooter.isStunned(state.clock.getTicksMsec())) {
+    return null;
+  }
+  if (shooter.hasPendingGrenade()) {
     return null;
   }
   if (shooter.sustainedFire) {
@@ -233,11 +242,15 @@ export function tryAutoEngagement(state: GameState, shooter: SoldierState): Comb
   return resolveShot(state, shooter, target, true);
 }
 
+/** Combat scan interval in seconds (COMBAT_SCAN_TICKS * 50ms per tick). */
+const COMBAT_SCAN_SEC = (COMBAT_SCAN_TICKS * 50) / 1000;
+
 export function processCombatTick(state: GameState): CombatTickResult {
-  const before = new Map(state.soldiers.map((soldier) => [statusKey(soldier), statusSnapshot(soldier, state.clock.getTicksMsec())]));
-  for (const soldier of state.soldiers) {
-    soldier.receivedSuppressionThisTick = false;
+  // Clear per-tick suppression flags before this scan.
+  for (const s of state.soldiers) {
+    s.receivedSuppressionThisTick = false;
   }
+
   const shots: CombatShotPayload[] = [];
   for (const shooter of state.soldiers) {
     if (!shooter.sustainedFire) {
@@ -257,42 +270,78 @@ export function processCombatTick(state: GameState): CombatTickResult {
       shots.push(shot);
     }
   }
-  for (const soldier of state.soldiers) {
-    if (!soldier.isDead && soldier.stress > 0 && !soldier.receivedSuppressionThisTick) {
-      soldier.stress = decayStress(soldier.stress, soldier.positionState === POSITION_DOWN, 0.5);
-    }
-    soldier.recoverFromStunIfExpired(state.clock.getTicksMsec());
-  }
-  const statusUpdates = state.soldiers
-    .map((soldier) => statusSnapshot(soldier, state.clock.getTicksMsec()))
-    .filter((status) => !statusEqual(before.get(`${status.teamId}:${status.soldierId}`), status));
-  return { shots, statusUpdates };
+
+  // Recover stress for soldiers who did not receive suppression this tick.
+  recoverStressTick(state, COMBAT_SCAN_SEC);
+
+  return { shots };
 }
 
-export function applySuppressionFromShot(
+/**
+ * Apply suppression stress to the target from an incoming shot.
+ * Port of CombatSystem.apply_suppression_from_shot.
+ * Gain = (stressLimitTiles - range) * stressFactor * STRESS_SCALE * coverMult * stanceMult.
+ */
+function applySuppressionFromShot(
+  state: GameState,
   shooter: SoldierState,
   target: SoldierState,
-  weapon: NonNullable<ReturnType<typeof weaponFor>>,
-  los: ReturnType<typeof evaluate>,
-): number {
-  if (shooter.isDead || target.isDead || los.status === LOS_BLOCKED) {
-    return 0;
+  los: LosResult,
+): void {
+  if (target.isDead || shooter.isDead) {
+    return;
   }
-  const roundedRange = Math.round(combatRange(shooter.gridPosition, target.gridPosition));
-  let gain = suppressionGain(weapon.suppressionGenerated, weapon.stressLimitTiles, roundedRange);
-  if (los.coverType === COVER_MODERATE) {
-    gain *= MODERATE_COVER_SUPPRESSION_MULT;
+  if (los.status === LOS_BLOCKED) {
+    return;
   }
-  if (target.positionState === POSITION_DOWN) {
-    gain *= PRONE_SUPPRESSION_MULT;
+  const weapon = weaponFor(shooter);
+  if (weapon === null) {
+    return;
   }
+  const rangeTiles = Math.round(combatRange(shooter.gridPosition, target.gridPosition));
+  const gain = rangeSuppressionGainRuntime(
+    weapon.suppressionGenerated,
+    weapon.stressLimitTiles,
+    rangeTiles,
+  );
   if (gain <= 0) {
-    return 0;
+    return;
   }
-  const before = target.stress;
-  target.stress = clamp(target.stress + gain, 0, MAX_STRESS);
+  let coverMult = 1.0;
+  if (los.coverType === COVER_MODERATE) {
+    coverMult = MODERATE_COVER_SUPPRESSION_MULT;
+  }
+  let stanceMult = 1.0;
+  if (target.positionState === POSITION_DOWN) {
+    stanceMult = PRONE_SUPPRESSION_MULT;
+  }
+  const SUSTAINED_FIRE_SUPPRESSION_MULT = 1.5;
+  let finalGain = gain * coverMult * stanceMult;
+  if (shooter.sustainedFire) {
+    finalGain *= SUSTAINED_FIRE_SUPPRESSION_MULT;
+  }
+  if (finalGain <= 0) {
+    return;
+  }
+  target.stress = Math.min(target.stress + finalGain, MAX_STRESS);
   target.receivedSuppressionThisTick = true;
-  return target.stress - before;
+}
+
+/**
+ * Exponential stress decay for all living soldiers who were not suppressed this tick.
+ * Port of CombatSystem.recover_stress_tick.
+ */
+function recoverStressTick(state: GameState, deltaSec: number): void {
+  for (const soldier of state.soldiers) {
+    if (soldier.isDead || soldier.stress <= 0) {
+      continue;
+    }
+    if (soldier.receivedSuppressionThisTick) {
+      continue;
+    }
+    const prone = soldier.positionState === POSITION_DOWN;
+    soldier.stress = applyStressDecay(soldier.stress, prone, deltaSec);
+  }
 }
 
 function resolveEngagedTarget(
@@ -305,15 +354,32 @@ function resolveEngagedTarget(
     ? state.getSoldier(shooter.engagedTargetTeamId, shooter.engagedTargetSoldierId)
     : null;
   if (sustained) {
-    if (current !== null && !current.isDead && isPriorityTrackable(shooter, current, state)) {
+    const trackable = current !== null && !current.isDead && isPriorityTrackable(shooter, current, state);
+    if (
+      trackable
+      && evaluate(shooter.gridPosition, current!.gridPosition, state.map, state.losOccupants()).status !== LOS_BLOCKED
+    ) {
       shooter.engagedTargetLostMsec = 0;
       return current;
     }
     if (current !== null && !targetLostGrace(shooter, now)) {
       return current;
     }
-    shooter.clearEngagedTarget();
-    return null;
+    // Target dead, gone, or shot blocked past grace: switch to one we can hit
+    // (ahead first, then any visible). Mirrors CombatSystem._acquire_sustained_target.
+    const reacquired = findSustainedTarget(state, shooter) ?? findBestAutoTarget(state, shooter);
+    if (reacquired === null) {
+      // Nothing hittable: keep a still-visible priority target and hold fire until LOS clears.
+      if (trackable) {
+        return current;
+      }
+      shooter.clearEngagedTarget();
+      return null;
+    }
+    if (shooter.setEngagedTarget(reacquired.teamId, reacquired.soldierId)) {
+      beginFirePrep(state, shooter, combatRange(shooter.gridPosition, reacquired.gridPosition));
+    }
+    return reacquired;
   }
   if (current !== null && !current.isDead && isAutoTargetValid(shooter, current, state)) {
     shooter.engagedTargetLostMsec = 0;
@@ -350,6 +416,7 @@ function applyKill(
 ): void {
   target.markKilled(state.rng);
   state.markPerceptionDirty();
+  onSoldierKilled(state.scenario, shooter.teamId, target);
   shot.killed = true;
   shot.deathSpriteFamily = target.deathSpriteFamily;
   shot.stanceAtDeath = target.stanceAtDeath;
@@ -358,48 +425,11 @@ function applyKill(
     if (other.engagedTargetTeamId === target.teamId && other.engagedTargetSoldierId === target.soldierId) {
       other.clearEngagedTarget();
       other.resetFirePrep();
-      other.endSustainedFire();
+      if (other !== shooter) {
+        other.endSustainedFire();
+      }
     }
   }
-}
-
-function statusKey(soldier: SoldierState): string {
-  return `${soldier.teamId}:${soldier.soldierId}`;
-}
-
-function statusSnapshot(soldier: SoldierState, nowMsec: number): CombatStatusUpdate {
-  return {
-    teamId: soldier.teamId,
-    soldierId: soldier.soldierId,
-    stress: soldier.stress,
-    stressBand: stressBand(soldier.stress),
-    receivedSuppression: soldier.receivedSuppressionThisTick,
-    stunnedUntilMsec: soldier.stunnedUntilMsec,
-    isStunned: soldier.isStunned(nowMsec),
-    standOnStunRecovery: soldier.standOnStunRecovery,
-    positionState: soldier.positionState,
-    movementMode: soldier.movementMode,
-    isMoving: soldier.isMoving,
-    engagedTargetTeamId: soldier.engagedTargetTeamId,
-    engagedTargetSoldierId: soldier.engagedTargetSoldierId,
-    sustainedFire: soldier.sustainedFire,
-  };
-}
-
-function statusEqual(a: CombatStatusUpdate | undefined, b: CombatStatusUpdate): boolean {
-  return a !== undefined &&
-    a.stress === b.stress &&
-    a.stressBand === b.stressBand &&
-    a.receivedSuppression === b.receivedSuppression &&
-    a.stunnedUntilMsec === b.stunnedUntilMsec &&
-    a.isStunned === b.isStunned &&
-    a.standOnStunRecovery === b.standOnStunRecovery &&
-    a.positionState === b.positionState &&
-    a.movementMode === b.movementMode &&
-    a.isMoving === b.isMoving &&
-    a.engagedTargetTeamId === b.engagedTargetTeamId &&
-    a.engagedTargetSoldierId === b.engagedTargetSoldierId &&
-    a.sustainedFire === b.sustainedFire;
 }
 
 function emptyShot(state: GameState, shooter: SoldierState, target: SoldierState): CombatShotPayload {

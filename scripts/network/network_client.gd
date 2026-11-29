@@ -5,8 +5,18 @@ extends Node
 ##   cd server && npm run dev
 ## Then choose Multiplayer — this client connects to ws://localhost:3000.
 
-const SERVER_URL := "ws://localhost:3000"
+## Default server URL. Override with --server=ws://192.168.x.x:3000 on the command line.
+const DEFAULT_SERVER_URL := "ws://127.0.0.1:3000"
+var server_url: String = DEFAULT_SERVER_URL
+var server_url_overridden: bool = false
+var selected_map_id: String = ""
+var selected_team_size: int = 1
+var selected_lobby_id: String = ""
+var is_training: bool = false
+var match_length_sec: int = 0
+var is_regimental: bool = false
 const CLIENT_NAME := "Godot Client"
+const DevGuestScript := preload("res://scripts/network/dev_guest.gd")
 const DEFAULT_CONNECT_TIMEOUT_SEC := 5.0
 const DEFAULT_SIDE_REQUEST_TIMEOUT_SEC := 5.0
 const DEFAULT_SNAPSHOT_TIMEOUT_SEC := 5.0
@@ -17,12 +27,15 @@ const FaceCommandClass := preload("res://scripts/commands/face_command.gd")
 const PositionCommandClass := preload("res://scripts/commands/position_command.gd")
 const FireControlCommandClass := preload("res://scripts/commands/fire_control_command.gd")
 const FireCommandClass := preload("res://scripts/commands/fire_command.gd")
+const GrenadeCommandClass := preload("res://scripts/commands/grenade_command.gd")
 const AuthoritativeSyncClass := preload("res://scripts/network/authoritative_sync.gd")
+const RejoinStoreClass := preload("res://scripts/network/rejoin_store.gd")
 
 signal connection_changed(connected: bool)
 signal status_changed(status_text: String)
 signal side_assigned(side_name: String)
 signal side_denied(reason: String)
+signal match_ready
 signal match_snapshot_received(snapshot: Dictionary)
 signal move_result_received(result: ActionResultClass, request_id: String)
 signal face_result_received(result: ActionResultClass, request_id: String)
@@ -33,7 +46,19 @@ signal movement_tick_received(payload: Dictionary)
 signal visibility_update_received(payload: Dictionary)
 signal target_sync_received(payload: Dictionary)
 signal combat_shots_received(payload: Dictionary)
-signal combat_status_received(payload: Dictionary)
+signal grenade_thrown_received(result: ActionResultClass)
+signal grenade_explode_received(payload: Dictionary)
+signal scenario_time_received(payload: Dictionary)
+signal vp_update_received(payload: Dictionary)
+signal deployment_ended_received
+signal match_ended_received(payload: Dictionary)
+signal banned_from_server(reason: String)
+signal kicked_from_server(reason: String)
+signal kick_result_received(success: bool, reason: String)
+signal player_disconnected_received(side: String, reconnect_window_sec: int)
+signal player_reconnected_received(side: String)
+signal reconnect_failed
+signal reconnect_started
 
 var _socket := WebSocketPeer.new()
 var _connected := false
@@ -42,15 +67,42 @@ var _connect_failed := false
 var _side_request_pending := false
 var _side_request_resolved := false
 var _side_request_success := false
+var match_ready_received := false
+## True when the server's welcome said this connection resumed a held match slot.
+var welcome_reconnected := false
 var client_id: String = ""
 var match_id: String = ""
 var last_snapshot: Dictionary = {}
 var _pending_waits: Dictionary = {}
 var _request_seq := 0
+var _reconnecting := false
+var _reconnect_attempts := 0
+const MAX_RECONNECT_ATTEMPTS := 6
+const RECONNECT_INTERVAL_SEC := 3.0
+const CLIENT_RECONNECT_WINDOW_SEC := 120.0
+var _reconnect_deadline_msec: int = 0
 
 
 func _ready() -> void:
 	set_process(false)
+	## Allow LAN play via command-line: --server=ws://192.168.1.100:3000
+	for arg in OS.get_cmdline_args() + OS.get_cmdline_user_args():
+		if arg.begins_with("--server="):
+			server_url = arg.substr(9)
+			server_url_overridden = true
+			GameLog.log_system("[NetworkClient] Server URL override: %s" % server_url)
+	## Also check for dev_server.txt in project root - drop this file to use local server.
+	if not server_url_overridden and FileAccess.file_exists("res://dev_server.txt"):
+		var f := FileAccess.open("res://dev_server.txt", FileAccess.READ)
+		if f:
+			for line in f.get_as_text().split("\n"):
+				var trimmed := line.strip_edges()
+				if trimmed.is_empty() or trimmed.begins_with("#"):
+					continue
+				server_url = trimmed
+				server_url_overridden = true
+				GameLog.log_system("[NetworkClient] Dev server override from file: %s" % server_url)
+				break
 
 
 func connect_for_local_multiplayer() -> void:
@@ -63,7 +115,10 @@ func connect_for_local_multiplayer() -> void:
 	_connect_failed = false
 	_connecting = true
 	_emit_status()
-	var err := _socket.connect_to_url(SERVER_URL)
+	var tls_opts: TLSOptions = null
+	if server_url.begins_with("wss://"):
+		tls_opts = TLSOptions.client()
+	var err := _socket.connect_to_url(server_url, tls_opts)
 	if err != OK:
 		_connecting = false
 		_connect_failed = true
@@ -74,7 +129,7 @@ func connect_for_local_multiplayer() -> void:
 		return
 
 	set_process(true)
-	GameLog.log_system("[NetworkClient] Connecting to %s..." % SERVER_URL)
+	GameLog.log_system("[NetworkClient] Connecting to %s..." % server_url)
 
 
 func connect_and_wait(timeout_sec: float = DEFAULT_CONNECT_TIMEOUT_SEC) -> bool:
@@ -133,7 +188,10 @@ func is_connected_to_server() -> bool:
 func get_multiplayer_status_lines() -> PackedStringArray:
 	var lines := PackedStringArray()
 	lines.append("Mode: LOCAL_MULTIPLAYER")
-	lines.append("Connected: %s" % ("Yes" if _connected else "No"))
+	if _reconnecting:
+		lines.append("Reconnecting... (%d/%d)" % [_reconnect_attempts, MAX_RECONNECT_ATTEMPTS])
+	else:
+		lines.append("Connected: %s" % ("Yes" if _connected else "No"))
 	if not match_id.is_empty():
 		lines.append("Match: %s" % match_id)
 	if PlayerSides.has_assignment():
@@ -255,6 +313,24 @@ func submit_fire_at_and_wait(
 	return await _wait_for_command_result(timeout_sec, "FireAt", request_id)
 
 
+func submit_grenade_and_wait(
+	cmd: GrenadeCommandClass,
+	timeout_sec: float = DEFAULT_MOVE_TIMEOUT_SEC,
+) -> ActionResultClass:
+	if not _connected or cmd == null:
+		return ActionResultClass.fail("Not connected to the match server.")
+	var request_id := _begin_command_wait()
+	send_json({
+		"type": "grenade_command",
+		"matchId": match_id,
+		"requestId": request_id,
+		"teamId": cmd.team_id,
+		"soldierId": cmd.soldier_id,
+		"targetCell": {"x": cmd.target_cell.x, "y": cmd.target_cell.y},
+	})
+	return await _wait_for_command_result(timeout_sec, "Grenade", request_id)
+
+
 func _begin_command_wait() -> String:
 	_request_seq += 1
 	var request_id := "%s-%d" % [client_id if not client_id.is_empty() else "client", _request_seq]
@@ -288,6 +364,8 @@ func send_json(data: Dictionary) -> void:
 
 
 func disconnect_from_server() -> void:
+	_reconnecting = false
+	_reconnect_attempts = 0
 	_reset_socket()
 	PlayerSides.clear()
 	_emit_status()
@@ -305,6 +383,8 @@ func _reset_socket() -> void:
 	_side_request_success = false
 	client_id = ""
 	match_id = ""
+	match_ready_received = false
+	welcome_reconnected = false
 	last_snapshot.clear()
 	_pending_waits.clear()
 	set_process(false)
@@ -318,6 +398,9 @@ func _process(_delta: float) -> void:
 				_on_connected()
 			_receive_packets()
 		WebSocketPeer.STATE_CLOSING, WebSocketPeer.STATE_CLOSED:
+			# Drain any remaining packets before handling disconnect.
+			# The server may send a kicked/banned message right before closing.
+			_receive_packets()
 			if _connected or _connecting:
 				_on_disconnected()
 			set_process(false)
@@ -326,7 +409,12 @@ func _process(_delta: float) -> void:
 func _on_connected() -> void:
 	_connected = true
 	_connecting = false
-	GameLog.log_system("[NetworkClient] Connected to server.")
+	if _reconnecting:
+		GameLog.log_system("[NetworkClient] Reconnected to server.")
+		_reconnecting = false
+		_reconnect_attempts = 0
+	else:
+		GameLog.log_system("[NetworkClient] Connected to server.")
 	_emit_status()
 	_send_hello()
 
@@ -336,20 +424,60 @@ func _on_disconnected() -> void:
 	var was_connecting := _connecting
 	_connected = false
 	_connecting = false
+
+	if was_connected and match_ready_received and PlayerSides.has_assignment() and not _reconnecting:
+		GameLog.log_system("[NetworkClient] Disconnected during match — starting reconnect.")
+		_start_reconnect_loop()
+		return
+
+	if _reconnecting and was_connecting:
+		_reconnect_attempts += 1
+		GameLog.log_system("[NetworkClient] Reconnect attempt %d/%d failed." % [_reconnect_attempts, MAX_RECONNECT_ATTEMPTS])
+		if _reconnect_attempts >= MAX_RECONNECT_ATTEMPTS or Time.get_ticks_msec() > _reconnect_deadline_msec:
+			_abort_reconnect()
+		else:
+			_schedule_reconnect_retry()
+		return
+
 	PlayerSides.clear()
 	if was_connected:
 		GameLog.log_system("[NetworkClient] Disconnected from server.")
 	elif was_connecting:
 		_connect_failed = true
 		GameLog.log_system(
-			"[NetworkClient] Could not reach server at %s — is it running?" % SERVER_URL
+			"[NetworkClient] Could not reach server at %s — is it running?" % server_url
 		)
 	_emit_status()
 	connection_changed.emit(false)
 
 
 func _send_hello() -> void:
-	send_json({"type": "hello", "clientName": CLIENT_NAME})
+	var hello := {"type": "hello", "clientName": CLIENT_NAME}
+	# Dev guests never send the shared Supabase session. Each process has its
+	# own temporary id, so two windows on one PC are different players.
+	if DevGuestScript.is_enabled():
+		hello["clientName"] = DevGuestScript.display_name
+		hello["devGuestId"] = DevGuestScript.player_id
+	elif SupabaseAuth.is_signed_in and not SupabaseAuth.access_token.is_empty():
+		hello["authToken"] = SupabaseAuth.access_token
+		if SupabaseAuth.is_admin:
+			hello["isAdmin"] = true
+		if SupabaseAuth.is_moderator:
+			hello["isModerator"] = true
+	if not selected_map_id.is_empty():
+		hello["mapId"] = selected_map_id
+	if selected_team_size > 1:
+		hello["teamSize"] = selected_team_size
+	if is_training:
+		hello["isTraining"] = true
+	if match_length_sec > 0:
+		hello["matchLengthSec"] = match_length_sec
+	if is_regimental and not SupabaseAuth.regiment_id.is_empty():
+		hello["regimentId"] = SupabaseAuth.regiment_id
+		hello["isRegimental"] = true
+	if not selected_lobby_id.is_empty():
+		hello["lobbyId"] = selected_lobby_id
+	send_json(hello)
 	GameLog.log_system("[NetworkClient] Sent hello to server.")
 
 
@@ -357,12 +485,17 @@ func _receive_packets() -> void:
 	while _socket.get_available_packet_count() > 0:
 		var packet := _socket.get_packet()
 		var text := packet.get_string_from_utf8()
-		GameLog.log_system("[NetworkClient] Received: %s" % text)
 		var parsed: Variant = _parse_json_object(text)
 		if parsed == null:
 			GameLog.log_system("[NetworkClient] Message is not valid JSON object.")
 			continue
-		_handle_message(parsed as Dictionary)
+		var message := parsed as Dictionary
+		## movement_tick arrives up to 20 Hz. Dumping the payload stalls the game thread.
+		if str(message.get("type", "")) == "movement_tick":
+			_handle_message(message)
+			continue
+		GameLog.log_system("[NetworkClient] Received: %s" % text)
+		_handle_message(message)
 
 
 func _parse_json_object(text: String) -> Variant:
@@ -380,6 +513,7 @@ func _handle_message(message: Dictionary) -> void:
 		"welcome":
 			client_id = str(message.get("clientId", ""))
 			match_id = str(message.get("matchId", match_id))
+			welcome_reconnected = bool(message.get("reconnected", false))
 			GameLog.log_system(
 				"[NetworkClient] Welcome: %s (clientId=%s matchId=%s)"
 				% [str(message.get("message", "")), client_id, match_id]
@@ -396,6 +530,9 @@ func _handle_message(message: Dictionary) -> void:
 			_on_side_assigned(str(message.get("side", "")))
 		"side_denied":
 			_on_side_denied(str(message.get("reason", "Side denied")))
+		"match_ready":
+			match_ready_received = true
+			match_ready.emit()
 		"move_result":
 			_on_move_result(message)
 		"face_result":
@@ -414,8 +551,53 @@ func _handle_message(message: Dictionary) -> void:
 			target_sync_received.emit(message)
 		"combat_shots":
 			combat_shots_received.emit(message)
-		"combat_status":
-			combat_status_received.emit(message)
+		"grenade_thrown":
+			_on_grenade_thrown(message)
+		"grenade_explode":
+			grenade_explode_received.emit(message)
+		"scenario_time":
+			scenario_time_received.emit(message)
+		"vp_update":
+			vp_update_received.emit(message)
+		"deployment_ended":
+			deployment_ended_received.emit()
+		"match_starting":
+			pass
+		"match_ended":
+			match_ended_received.emit(message)
+			GameLog.log_system(
+				"[NetworkClient] Match ended: %s (%s)"
+				% [
+					str(message.get("winnerMessage", "")),
+					str(message.get("endCauseMessage", "")),
+				]
+			)
+		"banned":
+			var reason := str(message.get("reason", "No reason provided"))
+			GameLog.log_system("[NetworkClient] Banned from server: %s" % reason)
+			banned_from_server.emit(reason)
+		"kick_result":
+			var success: bool = bool(message.get("success", false))
+			var reason := str(message.get("reason", ""))
+			kick_result_received.emit(success, reason)
+		"dev_guest_rejected":
+			GameLog.log_system("[NetworkClient] Dev guest rejected: %s" % str(message.get("reason", "")))
+			disconnect_from_server()
+		"kicked":
+			var reason := str(message.get("reason", "Kicked by admin"))
+			GameLog.log_system("[NetworkClient] Kicked from server: %s" % reason)
+			kicked_from_server.emit(reason)
+		"player_disconnected":
+			var disc_side := str(message.get("side", ""))
+			var window_sec := int(message.get("reconnectWindowSec", 90))
+			GameLog.log_system("[NetworkClient] Opponent (%s) disconnected. Reconnect window: %ds." % [disc_side, window_sec])
+			player_disconnected_received.emit(disc_side, window_sec)
+		"player_reconnected":
+			var recon_side := str(message.get("side", ""))
+			GameLog.log_system("[NetworkClient] Opponent (%s) reconnected." % recon_side)
+			player_reconnected_received.emit(recon_side)
+		"leave_confirmed":
+			GameLog.log_system("[NetworkClient] Leave confirmed by server.")
 		_:
 			GameLog.log_system("[NetworkClient] Unhandled message type: %s" % msg_type)
 
@@ -520,6 +702,110 @@ func _resolve_command_wait(request_id: String, result: ActionResultClass) -> voi
 	var entry: Dictionary = _pending_waits[request_id]
 	entry["resolved"] = true
 	entry["result"] = result
+
+
+func _on_grenade_thrown(payload: Dictionary) -> void:
+	var request_id := str(payload.get("requestId", payload.get("request_id", "")))
+	var result: ActionResultClass = ActionResultClass.new()
+	result.success = bool(payload.get("success", false))
+	result.status_message = str(payload.get("statusMessage", payload.get("status_message", "")))
+	result.refresh_views = result.success
+	if result.success:
+		result.throw_orders.append({
+			"team_id": int(payload.get("throwerTeamId", payload.get("thrower_team_id", -1))),
+			"soldier_id": int(payload.get("throwerId", payload.get("thrower_id", -1))),
+		})
+		## Apply facing and halt if present.
+		var facing: Vector2i = AuthoritativeSyncClass._cell(payload.get("facing", {}))
+		if facing != Vector2i.ZERO:
+			result.face_updates.append({
+				"team_id": int(payload.get("throwerTeamId", payload.get("thrower_team_id", -1))),
+				"soldier_id": int(payload.get("throwerId", payload.get("thrower_id", -1))),
+				"facing": facing,
+			})
+		if payload.has("movementHalt") or payload.has("movement_halt"):
+			var halt_cell := AuthoritativeSyncClass._cell(
+				payload.get("movementHalt", payload.get("movement_halt", {}))
+			)
+			if halt_cell != Vector2i.ZERO:
+				result.movement_halts.append({
+					"team_id": int(payload.get("throwerTeamId", payload.get("thrower_team_id", -1))),
+					"soldier_id": int(payload.get("throwerId", payload.get("thrower_id", -1))),
+					"snap_cell": halt_cell,
+				})
+	var waiting := _is_waiting_for(request_id)
+	_resolve_command_wait(request_id, result)
+	if not waiting:
+		grenade_thrown_received.emit(result)
+
+
+func send_client_ready() -> void:
+	if not _connected:
+		return
+	send_json({"type": "client_ready"})
+	GameLog.log_system("[NetworkClient] Sent client_ready to server.")
+
+
+func send_leave_match() -> void:
+	## Leaving forfeits the slot - never offer Rejoin for it, even if we exit before match_ended.
+	RejoinStoreClass.clear()
+	if not _connected:
+		return
+	send_json({"type": "leave_match"})
+	GameLog.log_system("[NetworkClient] Sent leave_match to server.")
+
+
+func is_reconnecting() -> bool:
+	return _reconnecting
+
+
+func _start_reconnect_loop() -> void:
+	_reconnecting = true
+	_reconnect_attempts = 0
+	_reconnect_deadline_msec = Time.get_ticks_msec() + int(CLIENT_RECONNECT_WINDOW_SEC * 1000.0)
+	reconnect_started.emit()
+	_emit_status()
+	_schedule_reconnect_retry()
+
+
+func _schedule_reconnect_retry() -> void:
+	_socket = WebSocketPeer.new()
+	_connect_failed = false
+	get_tree().create_timer(RECONNECT_INTERVAL_SEC).timeout.connect(_attempt_reconnect)
+
+
+func _attempt_reconnect() -> void:
+	if not _reconnecting:
+		return
+	if Time.get_ticks_msec() > _reconnect_deadline_msec:
+		_abort_reconnect()
+		return
+	GameLog.log_system("[NetworkClient] Reconnect attempt %d..." % (_reconnect_attempts + 1))
+	_connecting = true
+	var tls_opts: TLSOptions = null
+	if server_url.begins_with("wss://"):
+		tls_opts = TLSOptions.client()
+	var err := _socket.connect_to_url(server_url, tls_opts)
+	if err != OK:
+		_connecting = false
+		_reconnect_attempts += 1
+		if _reconnect_attempts >= MAX_RECONNECT_ATTEMPTS:
+			_abort_reconnect()
+		else:
+			_schedule_reconnect_retry()
+		return
+	set_process(true)
+
+
+func _abort_reconnect() -> void:
+	GameLog.log_system("[NetworkClient] Reconnect failed — giving up.")
+	_reconnecting = false
+	_reconnect_attempts = 0
+	PlayerSides.clear()
+	_reset_socket()
+	_emit_status()
+	connection_changed.emit(false)
+	reconnect_failed.emit()
 
 
 func _emit_status() -> void:

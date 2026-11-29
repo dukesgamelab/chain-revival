@@ -232,7 +232,8 @@ func mark_killed() -> void:
 	clear_path()
 	end_sustained_fire()
 	reset_fire_prep()
-	clear_pending_grenade()
+	## A grenade already thrown still goes off if the thrower is shot during the fuse
+	## (matches the server; previously it silently vanished).
 	_select_death_sprite_family_once()
 
 
@@ -301,10 +302,11 @@ func recover_from_stun_if_expired() -> bool:
 		return false
 	clear_pending_position()
 	position_state = PositionStateClass.UP
+	movement_mode = MovementModeClass.RUN
 	return true
 
 
-func activity_status_label() -> String:
+func activity_status_label(map_data = null) -> String:
 	if is_dead:
 		return "Dead"
 	if is_stunned():
@@ -317,9 +319,23 @@ func activity_status_label() -> String:
 		return "Aiming"
 	if stress >= GameplayPolicies.suppression.band_nervous:
 		return StressLabelsClass.state_label(stress)
+	var in_cover := _has_adjacent_cover(map_data)
 	if position_state == PositionStateClass.DOWN:
-		return "Prone"
-	return "Standing"
+		return "Cover (Prone)" if in_cover else "Prone"
+	return "Cover" if in_cover else "Standing"
+
+
+func _has_adjacent_cover(map_data) -> bool:
+	if map_data == null:
+		return false
+	for dx in range(-1, 2):
+		for dy in range(-1, 2):
+			if dx == 0 and dy == 0:
+				continue
+			var cell := grid_position + Vector2i(dx, dy)
+			if map_data.obstruction_height(cell) >= 1:
+				return true
+	return false
 
 
 func set_engaged_target(target_team_id: int, target_soldier_id: int) -> bool:
@@ -393,9 +409,19 @@ func movement_heading() -> Vector2i:
 func assign_path(path: Array[Vector2i], speed_mult: float = 1.0) -> void:
 	if is_dead:
 		return
+	var preserved_accum := 0
+	if (
+		is_moving
+		and path.size() > 1
+		and path_index > 0
+		and path_index < current_path.size()
+		and path[0] == grid_position
+		and current_path[path_index] == path[1]
+	):
+		preserved_accum = move_accum_msec
 	current_path = path.duplicate()
 	move_speed_mult = speed_mult
-	move_accum_msec = 0
+	move_accum_msec = preserved_accum
 	path_index = 1
 	is_moving = current_path.size() > 1
 	if is_moving:
