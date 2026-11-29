@@ -5,6 +5,7 @@ import { RankBadge } from '../components/RankBadge'
 import { StatCard } from '../components/StatCard'
 import { MatchRow } from '../components/MatchRow'
 import { getRankLabel, getNextRankPP, getPPProgress, getDisplayRank } from '../lib/ranks'
+import { fetchCareerSurvival, formatDeaths, formatEfficiency, formatKillsPerGame, formatSurvivalPercent, type CareerSurvival } from '../lib/survival'
 
 interface PlayerProfile {
   id: string
@@ -29,6 +30,7 @@ interface MatchHistoryRow {
   pp_earned: number
   opponent_id: string | null
   played_at: string
+  player_died: boolean | null
 }
 
 export function Player() {
@@ -37,12 +39,14 @@ export function Player() {
   const [matches, setMatches] = useState<MatchHistoryRow[]>([])
   const [opponentNames, setOpponentNames] = useState<Record<string, string>>({})
   const [assignedRank, setAssignedRank] = useState<string | null>(null)
+  const [survival, setSurvival] = useState<CareerSurvival | undefined>(undefined)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     if (!id) return
 
     async function load() {
+      if (!id) return
       const { data } = await supabase
         .from('player_profiles')
         .select('id,display_name,games_played,games_won,total_kills,rank,prestige_points,regiment_id,regiments(name,tag)')
@@ -66,10 +70,13 @@ export function Player() {
 
       const { data: matchData } = await supabase
         .from('match_history')
-        .select('id,match_id,won,draw,team,kills,total_points,pp_earned,opponent_id,played_at')
+        .select('id,match_id,won,draw,team,kills,total_points,pp_earned,opponent_id,played_at,player_died')
         .eq('player_id', id)
         .order('played_at', { ascending: false })
         .limit(20)
+
+      const career = await fetchCareerSurvival([id])
+      setSurvival(career[id])
 
       if (matchData) {
         setMatches(matchData)
@@ -164,23 +171,28 @@ export function Player() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <StatCard label="Games" value={player.games_played} />
           <StatCard label="Wins" value={player.games_won} />
           <StatCard label="Win Rate" value={`${winRate}%`} />
           <StatCard label="Kills" value={player.total_kills} />
+          <StatCard label="Kills/Game" value={formatKillsPerGame(player.total_kills, player.games_played)} />
+          <StatCard label="Efficiency" value={formatEfficiency(survival)} />
+          <StatCard label="Deaths" value={formatDeaths(survival)} />
+          <StatCard label="Survival %" value={formatSurvivalPercent(survival)} />
           <StatCard label="PP" value={player.prestige_points.toLocaleString()} />
         </div>
       </div>
 
       <h2 className="text-xl font-bold mb-4">Recent Matches</h2>
-      <div className="bg-slate-800/40 border border-slate-700/50 rounded-xl overflow-hidden">
-        <table className="w-full text-sm">
+      <div className="bg-slate-800/40 border border-slate-700/50 rounded-xl overflow-x-auto">
+        <table className="w-full min-w-[760px] text-sm">
           <thead>
             <tr className="border-b border-slate-700 text-slate-400 text-left">
               <th className="px-4 py-3">Result</th>
               <th className="px-4 py-3">Team</th>
               <th className="px-4 py-3 text-center">Kills</th>
+              <th className="px-4 py-3 text-center">Status</th>
               <th className="px-4 py-3 text-center">Points</th>
               <th className="px-4 py-3 text-center">PP</th>
               <th className="px-4 py-3">Opponent</th>
@@ -189,7 +201,7 @@ export function Player() {
           </thead>
           <tbody>
             {matches.length === 0 ? (
-              <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-500">No matches yet</td></tr>
+              <tr><td colSpan={8} className="px-4 py-8 text-center text-slate-500">No matches yet</td></tr>
             ) : (
               matches.map(m => (
                 <MatchRow
@@ -199,6 +211,7 @@ export function Player() {
                   draw={m.draw}
                   team={m.team}
                   kills={m.kills}
+                  playerDied={m.player_died}
                   totalPoints={m.total_points}
                   ppEarned={m.pp_earned}
                   opponentName={m.opponent_id ? opponentNames[m.opponent_id] ?? null : null}

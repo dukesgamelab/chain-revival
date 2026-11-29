@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { ReplayViewer } from '../components/ReplayViewer'
+import { SurvivalStatus } from '../components/SurvivalStatus'
 
 interface MatchPlayer {
   player_id: string
@@ -13,6 +14,7 @@ interface MatchPlayer {
   terrain_points: number
   total_points: number
   pp_earned: number
+  player_died: boolean | null
   display_name?: string
 }
 
@@ -50,7 +52,7 @@ export function MatchDetail() {
     async function load() {
       const { data: historyData } = await supabase
         .from('match_history')
-        .select('player_id,team,won,draw,kills,kill_points,terrain_points,total_points,pp_earned,map_id,team_size,duration_seconds,end_cause,played_at')
+        .select('player_id,team,won,draw,kills,kill_points,terrain_points,total_points,pp_earned,player_died,map_id,team_size,duration_seconds,end_cause,played_at')
         .eq('match_id', id)
 
       if (historyData && historyData.length > 0) {
@@ -205,8 +207,9 @@ function TeamCard({ team, players, won }: { team: string; players: MatchPlayer[]
             <Link to={`/player/${p.player_id}`} className="text-slate-300 hover:text-sky-400 transition-colors">
               {p.display_name}
             </Link>
-            <div className="flex gap-4 text-slate-400">
+            <div className="flex flex-wrap justify-end gap-x-4 gap-y-1 text-slate-400">
               <span>{p.kills} kills</span>
+              <SurvivalStatus playerDied={p.player_died} />
               <span>{p.total_points} pts</span>
               <span className="text-sky-400">+{p.pp_earned} PP</span>
             </div>
