@@ -50,7 +50,7 @@ export function Footer() {
           <p className="mb-6 text-sm text-olive">Subscribed.</p>
         )}
         <p>&copy; {new Date().getFullYear()} Chain Revival. All rights reserved.</p>
-        <p className="mt-1">Inspired by Chain of Command by 2AM Games</p>
+        <p className="mt-1">Chain Revival is a free, community-led project inspired by Chain of Command by 2AM Games. We're bringing back a game we love and have no plans to charge for it or make money from it.</p>
         <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
           <Link to="/leaderboard" className="hover:text-cream">Leaderboard</Link>
           <Link to="/regiments" className="hover:text-cream">Regiments</Link>

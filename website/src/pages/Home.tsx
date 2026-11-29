@@ -98,7 +98,7 @@ export function Home() {
             </a>
           </div>
           <p className="mt-6 max-w-xl text-[15px] leading-relaxed text-cream/85 sm:text-base">
-            The same <span className="text-olive">Chain of Command</span> you loved before, revived for a new generation to enjoy.
+            The same <span className="text-olive">Chain of Command</span> you loved before, revived by fans for a new generation to enjoy.
           </p>
 
           <figure className="mt-9 w-full max-w-[680px]">

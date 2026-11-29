@@ -55,7 +55,7 @@ export function Terms() {
 
         <section>
           <h2 className="text-lg font-semibold text-white mb-3">Intellectual Property</h2>
-          <p>Chain Revival is inspired by Chain of Command by 2AM Games. All original content, code, and assets are the property of their respective creators. User-generated content (chat messages, display names, regiment descriptions) remains yours, but you grant us a license to display it within the service.</p>
+          <p>Chain Revival is a free, community-led project inspired by Chain of Command by 2AM Games. All original content, code, and assets are the property of their respective creators. User-generated content (chat messages, display names, regiment descriptions) remains yours, but you grant us a license to display it within the service.</p>
         </section>
 
         <section>

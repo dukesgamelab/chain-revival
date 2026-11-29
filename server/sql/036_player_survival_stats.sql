@@ -10,7 +10,7 @@
 --
 -- match_history is already readable by everyone. security_invoker keeps that
 -- same rule on the view.
-
+ 
 BEGIN;
 
 CREATE OR REPLACE VIEW public.player_survival_stats
