@@ -22,13 +22,15 @@ const SELECTED_TINT := Color(0.92, 0.92, 0.85, 1.0)
 const FONT_PATH := "res://assets/ui/fonts/tahoma.ttf"
 const FONT_FALLBACK_PATH := "res://assets/ui/fonts/microsoft_sans_serif.ttf"
 const BLANK_BUTTON_PATH := "res://assets/ui/toolbar/blank_button.png"
-const GRENADE_BUTTON_PATH := "res://assets/ui/toolbar/grenade_button.png"
+const GRENADE_ICON_PATH := "res://assets/ui/toolbar/grenade_icon.png"
 ## OG toolbar rows are short — one text line with minimal padding.
 const FONT_SIZE := 10
 const ROW_HEIGHT := 18
 const BUTTON_HEIGHT := 18
 const BUTTON_WIDTH_DEFAULT := 60
 const GRENADE_BUTTON_SIZE := Vector2(60, 18)
+## Cap the separate icon so a taller or wider toolbar does not stretch it.
+const GRENADE_ICON_MAX_WIDTH := 16
 const PANEL_MARGIN := 2
 const BUTTON_GAP := 1
 
@@ -37,11 +39,8 @@ static var _font: Font
 static var _blank_tex_normal: Texture2D
 static var _blank_tex_pressed: Texture2D
 static var _blank_tex_disabled: Texture2D
-static var _grenade_tex_normal: Texture2D
-static var _grenade_tex_pressed: Texture2D
-static var _grenade_tex_disabled: Texture2D
+static var _grenade_icon: Texture2D
 static var _blank_styles: Dictionary = {} ## key -> StyleBoxTexture
-static var _grenade_styles: Dictionary = {}
 static var _panel_style_cached: StyleBoxTexture
 static var _inset_style_cached: StyleBoxTexture
 static var _chat_panel_cached: StyleBoxFlat
@@ -129,7 +128,7 @@ static func selected_modulate(is_selected: bool) -> Color:
 	return SELECTED_TINT if is_selected else Color.WHITE
 
 
-## Shared grenade chrome — same StyleBox instances for every row.
+## Shared grenade chrome — blank frame plus a separate capped icon.
 static func style_grenade_button(button: Button) -> void:
 	if button == null:
 		return
@@ -141,12 +140,20 @@ static func style_grenade_button(button: Button) -> void:
 	button.add_theme_stylebox_override("hover_pressed", grenade_button_style(true, true, false))
 	button.add_theme_stylebox_override("disabled", grenade_button_style(false, false, true))
 	button.add_theme_stylebox_override("focus", grenade_button_style(false, false, false))
+	button.icon = _grenade_icon
+	button.expand_icon = false
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
+	button.add_theme_constant_override("icon_max_width", GRENADE_ICON_MAX_WIDTH)
 	button.add_theme_color_override("font_color", TEXT_WHITE)
 	button.add_theme_color_override("font_hover_color", TEXT_WHITE)
 	button.add_theme_color_override("font_pressed_color", TEXT_WHITE)
 	button.add_theme_color_override("font_hover_pressed_color", TEXT_WHITE)
 	button.add_theme_color_override("font_disabled_color", Color(0.75, 0.75, 0.75, 1.0))
 	button.add_theme_color_override("font_focus_color", TEXT_WHITE)
+	button.add_theme_color_override("icon_pressed_color", Color(0.72, 0.72, 0.72, 1.0))
+	button.add_theme_color_override("icon_hover_pressed_color", Color(0.72, 0.72, 0.72, 1.0))
+	button.add_theme_color_override("icon_disabled_color", Color(0.85, 0.85, 0.85, 1.0))
 	button.add_theme_font_size_override("font_size", FONT_SIZE)
 	button.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	button.clip_text = true
@@ -232,24 +239,9 @@ static func blank_button_style(pressed: bool, hover: bool, disabled: bool = fals
 
 
 static func grenade_button_style(pressed: bool, hover: bool, disabled: bool = false) -> StyleBoxTexture:
-	_ensure_textures()
-	if hover and not pressed and not disabled:
-		return grenade_button_style(false, false, false)
-	var key := _style_key(pressed, false, disabled)
-	if _grenade_styles.has(key):
-		return _grenade_styles[key] as StyleBoxTexture
-	var tex := _grenade_tex_normal
-	if disabled:
-		tex = _grenade_tex_disabled
-	elif pressed:
-		tex = _grenade_tex_pressed
-	var content_l := 27 if pressed else 26
-	var content_r := 4 if pressed else 5
-	var content_t := 1
-	var sb := _style_from_texture(tex, 2, content_l, content_t)
-	sb.content_margin_right = content_r
-	_grenade_styles[key] = sb
-	return sb
+	## grenade_button.png uses the same bevel as blank_button.png. Keep that
+	## frame, and draw the grenade as an icon so it is not stretched with it.
+	return blank_button_style(pressed, hover, disabled)
 
 
 static func _style_key(pressed: bool, hover: bool, disabled: bool) -> String:
@@ -262,10 +254,18 @@ static func _ensure_textures() -> void:
 	_blank_tex_normal = _load_texture(BLANK_BUTTON_PATH, true)
 	_blank_tex_pressed = _make_pressed_texture(_blank_tex_normal)
 	_blank_tex_disabled = _make_modulated_texture(_blank_tex_normal, Color(0.85, 0.85, 0.85, 1.0))
-	_grenade_tex_normal = _load_texture(GRENADE_BUTTON_PATH, true)
-	_grenade_tex_pressed = _make_pressed_texture(_grenade_tex_normal)
-	_grenade_tex_disabled = _make_modulated_texture(_grenade_tex_normal, Color(0.85, 0.85, 0.85, 1.0))
+	_grenade_icon = _load_grenade_icon()
 	_textures_ready = true
+
+
+static func _load_grenade_icon() -> Texture2D:
+	var img := Image.new()
+	if FileAccess.file_exists(GRENADE_ICON_PATH) and img.load(GRENADE_ICON_PATH) == OK:
+		if img.is_compressed():
+			img.decompress()
+		img.generate_mipmaps()
+		return ImageTexture.create_from_image(img)
+	return _load_texture(GRENADE_ICON_PATH, false)
 
 
 static func _load_texture(path: String, procedural_fallback: bool) -> Texture2D:
