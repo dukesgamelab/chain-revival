@@ -30,7 +30,7 @@ export function Nav({ user, profile, onSignOut }: NavProps) {
           <Logo />
         </Link>
 
-        <nav className="hidden items-center gap-5 lg:gap-8 md:flex" aria-label="Primary">
+        <nav className="hidden items-center gap-5 xl:flex xl:gap-8" aria-label="Primary">
           <div className="flex items-center gap-4 lg:gap-5">
             {onHome ? (
               <a href="#gameplay" className={textLink}>Gameplay</a>
@@ -80,7 +80,7 @@ export function Nav({ user, profile, onSignOut }: NavProps) {
         </nav>
 
         <button
-          className="p-2 text-cream/80 hover:text-cream md:hidden"
+          className="p-2 text-cream/80 hover:text-cream xl:hidden"
           onClick={() => setMenuOpen(open => !open)}
           aria-expanded={menuOpen}
           aria-label="Toggle menu"
@@ -96,7 +96,7 @@ export function Nav({ user, profile, onSignOut }: NavProps) {
       </div>
 
       {menuOpen && (
-        <div className="border-t border-cream/10 bg-field px-6 py-4 md:hidden">
+        <div className="border-t border-cream/10 bg-field px-6 py-4 xl:hidden">
           <div className="flex flex-col gap-3">
             {onHome ? (
               <a href="#gameplay" onClick={() => setMenuOpen(false)} className={textLink}>Gameplay</a>
