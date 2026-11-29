@@ -2,9 +2,11 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../hooks/AuthProvider'
+import { useSiteSettings } from '../hooks/useSiteSettings'
 
 export function Footer() {
   const { user, profile, signOut } = useAuth()
+  const { settings } = useSiteSettings()
   const [email, setEmail] = useState('')
   const [subscribing, setSubscribing] = useState(false)
   const [subscribed, setSubscribed] = useState(false)
@@ -56,6 +58,12 @@ export function Footer() {
           <Link to="/terms" className="hover:text-cream">Terms of Service</Link>
           {user ? (
             <>
+              {settings.bugreports_enabled && (
+                <Link to="/bugs" className="hover:text-cream">Bug Report</Link>
+              )}
+              {settings.feedback_enabled && (
+                <Link to="/feedback" className="hover:text-cream">Feedback</Link>
+              )}
               <Link to={`/player/${user.id}`} className="hover:text-cream">{profile?.display_name ?? 'Account'}</Link>
               <button onClick={() => signOut()} className="hover:text-cream">Sign out</button>
             </>

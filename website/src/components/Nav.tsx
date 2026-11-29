@@ -52,10 +52,25 @@ export function Nav({ user, profile, onSignOut }: NavProps) {
                 Regiments
               </Link>
             )}
-            {user ? (
-              <Link to={`/player/${user.id}`} className={textLink}>
-                {profile?.display_name ?? 'Account'}
+            {user && settings.bugreports_enabled && (
+              <Link to="/bugs" className={location.pathname.startsWith('/bugs') ? textLinkActive : textLink}>
+                Bug Report
               </Link>
+            )}
+            {user && settings.feedback_enabled && (
+              <Link to="/feedback" className={location.pathname.startsWith('/feedback') ? textLinkActive : textLink}>
+                Feedback
+              </Link>
+            )}
+            {user ? (
+              <>
+                <Link to={`/player/${user.id}`} className={textLink}>
+                  {profile?.display_name ?? 'Account'}
+                </Link>
+                <button onClick={onSignOut} className={textLink}>
+                  Sign Out
+                </button>
+              </>
             ) : (
               <Link to="/login" className={location.pathname.startsWith('/login') ? textLinkActive : textLink}>
                 Sign In
@@ -111,6 +126,12 @@ export function Nav({ user, profile, onSignOut }: NavProps) {
             )}
             {settings.regiments_enabled && (
               <Link to="/regiments" className={textLink}>Regiments</Link>
+            )}
+            {user && settings.bugreports_enabled && (
+              <Link to="/bugs" className={textLink}>Bug Report</Link>
+            )}
+            {user && settings.feedback_enabled && (
+              <Link to="/feedback" className={textLink}>Feedback</Link>
             )}
             {user ? (
               <Link to={`/player/${user.id}`} className={textLink}>
