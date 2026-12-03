@@ -7,7 +7,6 @@ const MATCH_SETUP_SCENE := "res://scenes/match_setup.tscn"
 const SIDE_SELECT_SCENE := "res://scenes/side_select.tscn"
 const EDITOR_SCENE := "res://scenes/editor/map_editor.tscn"
 const ASSET_ANIM_EDITOR_SCENE := "res://scenes/editor/asset_animation_editor.tscn"
-const AUTH_SCREEN_SCENE := "res://scenes/auth_screen.tscn"
 const LOBBY_BROWSER_SCENE := "res://scenes/lobby_browser.tscn"
 const LEADERBOARD_SCENE := "res://scenes/leaderboard.tscn"
 const LeaderboardScript := preload("res://scripts/ui/leaderboard.gd")
