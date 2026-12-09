@@ -54,6 +54,7 @@ export function Footer() {
         <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
           <Link to="/leaderboard" className="hover:text-cream">Leaderboard</Link>
           <Link to="/regiments" className="hover:text-cream">Regiments</Link>
+          <Link to="/history" className="hover:text-cream">History of Chain of Command</Link>
           <Link to="/privacy" className="hover:text-cream">Privacy Policy</Link>
           <Link to="/terms" className="hover:text-cream">Terms of Service</Link>
           {user ? (
