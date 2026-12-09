@@ -930,22 +930,20 @@ func _show_ban_notice() -> void:
 
 
 func _add_version_label() -> void:
+	var vbox := get_node_or_null("Center/Panel/Margin/VBox") as VBoxContainer
+	if vbox == null:
+		return
 	var ver := Label.new()
-	ver.text = "v%s" % BuildConfig.VERSION
-	ver.add_theme_font_size_override("font_size", 14)
-	ver.add_theme_color_override("font_color", Color(0.5, 0.55, 0.5, 0.7))
-	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	ver.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	ver.anchors_preset = Control.PRESET_BOTTOM_RIGHT
-	ver.anchor_left = 1.0
-	ver.anchor_top = 1.0
-	ver.anchor_right = 1.0
-	ver.anchor_bottom = 1.0
-	ver.offset_left = -120
-	ver.offset_top = -28
-	ver.offset_right = -8
-	ver.offset_bottom = -6
-	add_child(ver)
+	ver.name = "BuildVersion"
+	ver.text = "Version %s" % BuildConfig.VERSION
+	ver.add_theme_font_size_override("font_size", 20)
+	ver.add_theme_color_override("font_color", Color(0.87, 0.9, 0.77))
+	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ver.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var subtitle := vbox.get_node_or_null("Subtitle")
+	vbox.add_child(ver)
+	if subtitle != null:
+		vbox.move_child(ver, subtitle.get_index() + 1)
 
 
 var _known_issues_dialog: AcceptDialog
