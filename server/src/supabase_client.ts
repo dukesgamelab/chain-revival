@@ -378,3 +378,19 @@ export async function finishAllLobbies(): Promise<void> {
     console.error("[Supabase] finishAllLobbies error:", err);
   }
 }
+
+/** Look up the player's existing public display name, never user-supplied event text. */
+export async function getPublicDisplayName(userId: string): Promise<string | null> {
+  if (!isConfigured() || !LOBBY_ID_PATTERN.test(userId)) return null;
+  try {
+    const url = new URL("/rest/v1/player_profiles", SUPABASE_URL);
+    url.search = new URLSearchParams({ id: `eq.${userId}`, select: "display_name", limit: "1" }).toString();
+    const res = await fetch(url, { headers: headers(), signal: AbortSignal.timeout(4_000) });
+    if (!res.ok) return null;
+    const rows: unknown = await res.json();
+    const name = Array.isArray(rows) ? rows[0]?.display_name : null;
+    return typeof name === "string" && name.trim() !== "" ? name : null;
+  } catch {
+    return null;
+  }
+}

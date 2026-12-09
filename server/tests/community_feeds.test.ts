@@ -37,3 +37,11 @@ test("webhook accepts only a modern HTTPS Discord channel webhook and sanitizes 
   }
   assert.equal(discordText("@everyone\n**test** <@123>"), "everyone test 123");
 });
+
+test("Survival announcements format verified scores and suppress guest or invalid runs", async () => {
+  const { formatSurvivalScore } = await import("../src/discord_survival");
+  const completed = { runId: lobby.id, userId: lobby.id, score: 1234, wave: 3 };
+  assert.equal(formatSurvivalScore(completed, "Alpha@everyone"), "🏅 Survival completed: **Alphaeveryone** · Score **1,234** · Wave **3**");
+  assert.equal(formatSurvivalScore({ ...completed, userId: null }, "Guest"), null);
+  assert.equal(formatSurvivalScore({ ...completed, score: -1 }, "Alpha"), null);
+});

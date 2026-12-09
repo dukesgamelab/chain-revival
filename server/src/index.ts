@@ -58,6 +58,7 @@ import {
 
 import { announceMultiplayer, matchLobby, startLobbyAnnouncements } from "./discord_feeds";
 import type { PublicGame } from "./public_lobbies";
+import { startSurvivalAnnouncements } from "./discord_survival";
 
 const PORT = parseInt(process.env.PORT ?? "3000", 10);
 let match = new LocalMatch();
@@ -952,6 +953,7 @@ httpServer.listen(PORT, HOST, () => {
     : "Dev guests disabled. Set ALLOW_DEV_GUESTS=1 to test with local guest clients.");
   console.log(`Authoritative match ${MATCH_ID} ready`);
   startLobbyAnnouncements();
+  startSurvivalAnnouncements();
   if (HOST === "0.0.0.0") {
     console.log("LAN enabled — other machines can connect using this PC's IP address.");
   }

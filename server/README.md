@@ -61,3 +61,9 @@ private solo sessions, development guests, and unrecognized lobby references
 are excluded. `PUBLIC_GAME_SERVER_URL` overrides the exact public game-server
 URL used to select eligible lobby rows; set this explicitly on staging.
 With no webhook configured, posting is disabled.
+
+For the separate `#survival-scores` channel, set
+`DISCORD_SURVIVAL_WEBHOOK_URL` as another server secret. The feed accepts
+only completed authoritative online Survival runs with an authenticated
+player and a resolvable public profile. Offline, abandoned, and development
+guest runs are not posted.
