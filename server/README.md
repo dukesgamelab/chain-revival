@@ -67,3 +67,9 @@ For the separate `#survival-scores` channel, set
 only completed authoritative online Survival runs with an authenticated
 player and a resolvable public profile. Offline, abandoned, and development
 guest runs are not posted.
+
+The same public lobby projection is used by `GET /api/live-games` and
+`GET /api/live-games/<lobby UUID>`. Both routes run on the website's own
+game server and never return account IDs, private rooms, or credentials.
+The game still performs its existing authenticated join RPC, which rechecks
+that the lobby is waiting and has a seat.

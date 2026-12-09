@@ -45,3 +45,24 @@ test("Survival announcements format verified scores and suppress guest or invali
   assert.equal(formatSurvivalScore({ ...completed, userId: null }, "Guest"), null);
   assert.equal(formatSurvivalScore({ ...completed, score: -1 }, "Alpha"), null);
 });
+
+test("live games API returns public details, rejects bad IDs, and handles outages", async () => {
+  const { handleLiveGamesHttp } = await import("../src/live_games_http");
+  const game = publicLobby(lobby, server)!;
+  const run = async (url: string, method = "GET", read = async () => [game]) => {
+    let status = 0;
+    let body: unknown = null;
+    const handled = await handleLiveGamesHttp(
+      { url, method } as Parameters<typeof handleLiveGamesHttp>[0],
+      { writeHead: (code: number) => { status = code; }, end: (data: string) => { body = JSON.parse(data); } } as Parameters<typeof handleLiveGamesHttp>[1],
+      read,
+    );
+    return { handled, status, body };
+  };
+  assert.deepEqual(await run("/api/live-games"), { handled: true, status: 200, body: { games: [game.game] } });
+  assert.deepEqual(await run(`/api/live-games/${lobby.id}`), { handled: true, status: 200, body: { game: game.game } });
+  assert.equal((await run("/api/live-games/not-a-uuid")).status, 404);
+  assert.equal((await run("/api/live-games", "POST")).status, 405);
+  assert.equal((await run("/api/live-games", "GET", async () => { throw new Error("secret"); })).status, 503);
+  assert.equal((await run("/health")).handled, false);
+});

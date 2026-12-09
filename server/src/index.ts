@@ -59,6 +59,7 @@ import {
 import { announceMultiplayer, matchLobby, startLobbyAnnouncements } from "./discord_feeds";
 import type { PublicGame } from "./public_lobbies";
 import { startSurvivalAnnouncements } from "./discord_survival";
+import { handleLiveGamesHttp } from "./live_games_http";
 
 const PORT = parseInt(process.env.PORT ?? "3000", 10);
 let match = new LocalMatch();
@@ -857,6 +858,7 @@ if (hasBuilds) {
 }
 
 async function serveStatic(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) {
+  if (await handleLiveGamesHttp(req, res)) return;
   if (await handleDevLobbyHttp(req, res)) {
     return;
   }

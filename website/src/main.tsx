@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import './index.css'
 import App from './App'
 import { Home } from './pages/Home'
+import { JoinLobby, LiveGames } from './pages/LiveGames'
 import { Login } from './pages/Login'
 import { Leaderboard } from './pages/Leaderboard'
 import { Player } from './pages/Player'
@@ -35,6 +36,8 @@ function AppRoutes() {
         <Route path="regiments" element={<Regiments />} />
         {user && <Route path="regiment/manage" element={<RegimentManage />} />}
         <Route path="download" element={<Download />} />
+        <Route path="live-games" element={<LiveGames />} />
+        <Route path="join/:lobbyId" element={<JoinLobby />} />
         <Route path="news" element={<Announcements />} />
         <Route path="appeal" element={<Appeal />} />
         {user && <Route path="bugs" element={<BugReport />} />}
