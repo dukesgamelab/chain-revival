@@ -136,6 +136,9 @@ export function Home() {
             ))}
           </div>
         </div>
+        <div className="mx-auto flex max-w-[1180px] justify-center px-6 pb-8 lg:px-10">
+          <Link to="/how-to-play" className="btn-line">How to Play</Link>
+        </div>
       </section>
     </div>
   )
