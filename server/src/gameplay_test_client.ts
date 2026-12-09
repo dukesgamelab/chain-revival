@@ -14,6 +14,7 @@ export interface TestMessage {
   teamId?: number;
   mapId?: string;
   simMsec?: number;
+  testTiming?: { pumpCount: number; latePumps: number; catchupTicks: number; discardedMsec: number };
   soldiers?: SoldierSnapshot[];
   movementSteps?: Array<{ teamId: number; soldierId: number; tile: Vec2i }>;
   movementHalts?: Array<{ teamId: number; soldierId: number; snapCell: Vec2i }>;

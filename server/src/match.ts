@@ -140,6 +140,10 @@ export class LocalMatch {
   private readonly clients = new Map<string, MatchClient>();
   private tickTimer: NodeJS.Timeout | null = null;
   private lastPumpHrTime: bigint | null = null;
+  // Explicitly opt in on disposable development/staging servers only.
+  private readonly testTiming = process.env.GAMEPLAY_TEST_METRICS === "1" && process.env.ALLOW_DEV_GUESTS === "1"
+    ? { pumpCount: 0, latePumps: 0, catchupTicks: 0, discardedMsec: 0 }
+    : null;
   private lastDiagMsec = 0;
   private phase: MatchPhase = "created";
   snapshotSends = 0;
@@ -952,7 +956,17 @@ export class LocalMatch {
     }
     const elapsedMsec = Number(now - this.lastPumpHrTime) / 1_000_000;
     this.lastPumpHrTime = now;
+    const timing = this.testTiming;
+    if (timing !== null && this.phase === "running") {
+      timing.pumpCount++;
+      // A late pump arrived at least a full tick behind its nominal wake.
+      if (elapsedMsec >= 2 * this.clock.tickMsec()) timing.latePumps++;
+    }
     const pump = this.advanceRealtime(elapsedMsec);
+    if (timing !== null) {
+      timing.catchupTicks += Math.max(0, pump.steps - 1);
+      timing.discardedMsec += pump.discardedMsec;
+    }
     this.maybeLogDiagnostics(pump);
   }
 
@@ -991,7 +1005,12 @@ export class LocalMatch {
 
   private broadcast(payload: unknown): void {
     this.replay.recordBroadcast(payload);
-    const text = JSON.stringify(payload);
+    const timing = this.testTiming;
+    const message = timing !== null && payload && typeof payload === "object" &&
+      "type" in payload && payload.type === "scenario_time"
+      ? { ...payload, testTiming: timing }
+      : payload;
+    const text = JSON.stringify(message);
     for (const client of this.clients.values()) {
       if (client.ws.readyState === client.ws.OPEN) {
         client.ws.send(text);
