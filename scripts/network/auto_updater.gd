@@ -42,9 +42,9 @@ func _start_update_check() -> void:
 	if FileAccess.file_exists(marker_path):
 		var applied := FileAccess.get_file_as_string(marker_path).strip_edges()
 		DirAccess.remove_absolute(marker_path)
-		_log("Skipping one check after applying %s" % applied)
-		update_check_complete.emit(false)
-		return
+		# This marker is shared by installations. Log it, but always compare the
+		# running build stamp against the feed, even after an updater restart.
+		_log("Updater marker %s; running version %s" % [applied, BuildConfig.VERSION])
 	check_for_update()
 
 
@@ -118,6 +118,8 @@ func _on_version_check_complete(result: int, response_code: int, _headers: Packe
 
 
 func start_download() -> void:
+	if _download_http != null:
+		return
 	if not updates_allowed():
 		_fail("Updates are disabled for this build", false)
 		return
@@ -216,6 +218,7 @@ func _apply_update() -> void:
 		temp_dir.path_join("just_updated"),
 		temp_dir.path_join("update.log"),
 		remote_version,
+		OS.get_process_id(),
 	)
 	if script.is_empty():
 		_fail("Could not build a safe updater script for these paths")
@@ -342,8 +345,9 @@ static func build_swap_script(
 	marker_path: String,
 	log_path: String,
 	version: String,
+	install_pid: int = 0,
 ) -> String:
-	if not _is_safe_version(version):
+	if not _is_safe_version(version) or install_pid < 0:
 		return ""
 	var exe := _native_path(install_exe)
 	var pck := _native_path(install_pck)
@@ -351,14 +355,17 @@ static func build_swap_script(
 	var new_pck := _native_path(source_pck)
 	var marker := _native_path(marker_path)
 	var log_path_native := _native_path(log_path)
-	var image := exe.get_file()
+	var image := install_exe.replace("\\", "/").get_file()
+	var process_filter := "IMAGENAME eq %s" % image
+	if install_pid > 0:
+		process_filter = "PID eq %d" % install_pid
 	for path in [exe, pck, new_exe, new_pck, marker, log_path_native, image]:
 		if not _path_is_safe_for_bat(path):
 			return ""
 	var lines: PackedStringArray = PackedStringArray([
 		"@echo off",
 		"title Chain Revival Update",
-		"setlocal EnableExtensions",
+		"setlocal EnableExtensions DisableDelayedExpansion",
 		"set \"EXE=%s\"" % exe,
 		"set \"PCK=%s\"" % pck,
 		"set \"NEWEXE=%s\"" % new_exe,
@@ -370,7 +377,7 @@ static func build_swap_script(
 		":waitloop",
 		"set /a TRIES+=1",
 		"if %TRIES% GTR 40 goto stillrunning",
-		"tasklist /FI \"IMAGENAME eq %s\" 2>NUL | find /I \"%s\" >NUL" % [image, image],
+		"tasklist /FI \"%s\" /NH 2>NUL | find /I \"%s\" >NUL" % [process_filter, image],
 		"if errorlevel 1 goto processgone",
 		"ping -n 2 127.0.0.1 >nul",
 		"goto waitloop",
@@ -396,10 +403,14 @@ static func build_swap_script(
 		">>\"%%LOG%%\" echo success %s" % version,
 		"if \"%CHAIN_REVIVAL_SKIP_RELAUNCH%\"==\"1\" goto cleanupbak",
 		"start \"\" \"%EXE%\"",
+		"if errorlevel 1 goto relaunchfail",
 		":cleanupbak",
 		"del /F /Q \"%EXE%.bak\" >nul 2>&1",
 		"del /F /Q \"%PCK%.bak\" >nul 2>&1",
 		"exit /b 0",
+		":relaunchfail",
+		">>\"%LOG%\" echo install complete, but automatic relaunch failed",
+		"exit /b 1",
 		":stillrunning",
 		">>\"%LOG%\" echo game still running",
 		"goto cleanupnew",
