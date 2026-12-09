@@ -4,6 +4,7 @@ import './index.css'
 import App from './App'
 import { Home } from './pages/Home'
 import { History } from './pages/History'
+import { Contribute } from './pages/Contribute'
 import { JoinLobby, LiveGames } from './pages/LiveGames'
 import { Login } from './pages/Login'
 import { Leaderboard } from './pages/Leaderboard'
@@ -38,6 +39,7 @@ function AppRoutes() {
         {user && <Route path="regiment/manage" element={<RegimentManage />} />}
         <Route path="download" element={<Download />} />
         <Route path="history" element={<History />} />
+        <Route path="contribute" element={<Contribute />} />
         <Route path="live-games" element={<LiveGames />} />
         <Route path="join/:lobbyId" element={<JoinLobby />} />
         <Route path="news" element={<Announcements />} />
