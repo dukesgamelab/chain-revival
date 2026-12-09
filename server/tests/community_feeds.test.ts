@@ -66,3 +66,14 @@ test("live games API returns public details, rejects bad IDs, and handles outage
   assert.equal((await run("/api/live-games", "GET", async () => { throw new Error("secret"); })).status, 503);
   assert.equal((await run("/health")).handled, false);
 });
+
+test("Discord joins open seats directly and sends start/result readers to Live Games", async () => {
+  const { multiplayerJoinLink } = await import("../src/discord_feeds");
+  const game = publicLobby(lobby, server)!.game;
+  const site = "https://demo.example.com";
+  assert.equal(multiplayerJoinLink("open", game, site), `${site}/join/${game.id}`);
+  assert.equal(multiplayerJoinLink("open", { ...game, joinable: false }, site), `${site}/live-games`);
+  assert.equal(multiplayerJoinLink("start", game, site), `${site}/live-games`);
+  assert.equal(multiplayerJoinLink("result", game, site), `${site}/live-games`);
+  assert.equal(multiplayerJoinLink("result", game, "javascript:alert(1)"), "https://chain-revival.com/live-games");
+});

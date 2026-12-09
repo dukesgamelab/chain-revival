@@ -73,3 +73,8 @@ The same public lobby projection is used by `GET /api/live-games` and
 game server and never return account IDs, private rooms, or credentials.
 The game still performs its existing authenticated join RPC, which rechecks
 that the lobby is waiting and has a seat.
+
+The multiplayer posts' **Join Lobby** link uses `PUBLIC_WEBSITE_ORIGIN`
+(default: `https://chain-revival.com`). Open lobbies link directly to their
+join landing page; match starts and results link to Live Games because the
+multiplayer server does not admit new players once the match is underway.

@@ -1,4 +1,4 @@
-import { hasLobbyMembers, readPublicLobbies, type PublicGame } from "./public_lobbies";
+import { LOBBY_UUID, hasLobbyMembers, readPublicLobbies, type PublicGame } from "./public_lobbies";
 
 type EventType = "open" | "start" | "result";
 const multiplayerWebhook = discordWebhook(process.env.DISCORD_MULTIPLAYER_WEBHOOK_URL);
@@ -48,6 +48,24 @@ export function queueDiscord(webhook: URL | null, key: string, content: string):
   });
 }
 
+export function multiplayerJoinLink(
+  event: EventType,
+  game: Pick<PublicGame, "id" | "joinable">,
+  configuredOrigin = process.env.PUBLIC_WEBSITE_ORIGIN ?? "https://chain-revival.com",
+): string {
+  let origin = "https://chain-revival.com";
+  try {
+    const url = new URL(configuredOrigin);
+    if (url.protocol === "https:" && !url.username && !url.password) origin = url.origin;
+  } catch {
+    // Invalid overrides fall back to the official site.
+  }
+  const path = event === "open" && game.joinable && LOBBY_UUID.test(game.id)
+    ? `/join/${game.id}`
+    : "/live-games";
+  return `${origin}${path}`;
+}
+
 export function announceMultiplayer(event: EventType, game: PublicGame, result?: string): void {
   const name = discordText(game.name) || "Open Game";
   const map = discordText(game.mapId);
@@ -55,7 +73,8 @@ export function announceMultiplayer(event: EventType, game: PublicGame, result?:
   const content = event === "open" ? `🟢 Lobby open: **${name}** · ${matchup} · ${map} · room ${game.roomNumber}`
     : event === "start" ? `🎮 Match started: **${name}** · ${matchup} · ${map}`
       : `🏁 Match result: **${name}** · ${result ?? "Unknown result"}`;
-  queueDiscord(multiplayerWebhook, `multiplayer:${game.id}:${event}`, content);
+  const join = multiplayerJoinLink(event, game);
+  queueDiscord(multiplayerWebhook, `multiplayer:${game.id}:${event}`, `${content}\n[Join Lobby](${join})`);
 }
 
 export async function matchLobby(records: readonly { lobbyId?: string | null; userId?: string | null }[]): Promise<PublicGame | null> {
