@@ -32,6 +32,7 @@ var _update_progress_label: Label
 
 
 var _sign_in_label: Label
+var _online_solo_buttons: HBoxContainer
 
 func _ready() -> void:
 	CocUiTheme.apply_to(self)
@@ -48,6 +49,7 @@ func _ready() -> void:
 	if BuildConfig.is_survival_playtest():
 		_apply_survival_playtest_menu()
 	_add_auth_ui()
+	_add_online_solo_buttons()
 	_hide_dev_tools_unless_signed_in()
 	_add_lan_button()
 	_add_dev_guest_button()
@@ -57,6 +59,49 @@ func _ready() -> void:
 	_add_quit_button()
 	_show_first_launch_hint()
 	_check_for_updates()
+
+
+func _add_online_solo_buttons() -> void:
+	if BuildConfig.is_survival_playtest():
+		return
+	var vbox := _survival_mode_button.get_parent()
+	_online_solo_buttons = HBoxContainer.new()
+	_online_solo_buttons.add_theme_constant_override("separation", 8)
+	vbox.add_child(_online_solo_buttons)
+	vbox.move_child(_online_solo_buttons, _survival_mode_button.get_index() + 1)
+	_add_online_solo_button("Survival - Online", "survival")
+
+
+func _add_online_solo_button(label_text: String, solo_mode: String) -> void:
+	var button := Button.new()
+	button.text = label_text
+	button.custom_minimum_size.y = 44
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.add_theme_font_size_override("font_size", 17)
+	button.pressed.connect(_on_online_solo_pressed.bind(solo_mode))
+	_online_solo_buttons.add_child(button)
+
+
+func _on_online_solo_pressed(solo_mode: String) -> void:
+	if not SupabaseAuth.is_signed_in and not DevGuestScript.is_enabled():
+		get_tree().change_scene_to_file(AUTH_SCREEN_SCENE)
+		return
+	_set_buttons_enabled(false)
+	GameModeManager.set_mode(GameMode.LOCAL_MULTIPLAYER)
+	var error := await NetworkClient.start_solo_and_wait(solo_mode)
+	if error.is_empty():
+		get_tree().change_scene_to_file(MAIN_SCENE)
+		return
+	NetworkClient.disconnect_from_server()
+	GameModeManager.set_mode(GameMode.OFFLINE_DEV)
+	_set_buttons_enabled(true)
+	var dialog := AcceptDialog.new()
+	dialog.title = "Online match unavailable"
+	dialog.dialog_text = error
+	add_child(dialog)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered()
 
 
 func _add_dev_guest_button() -> void:
@@ -780,6 +825,9 @@ func _set_buttons_enabled(enabled: bool) -> void:
 	_offline_quick_button.disabled = not enabled
 	_offline_quick_ai_button.disabled = not enabled
 	_survival_mode_button.disabled = not enabled
+	if _online_solo_buttons != null:
+		for child in _online_solo_buttons.get_children():
+			(child as Button).disabled = not enabled
 	if _tutorial_button != null:
 		_tutorial_button.disabled = not enabled
 	if _how_to_play_button != null:

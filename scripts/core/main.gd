@@ -64,6 +64,8 @@ const AuthoritativeSyncClass := preload("res://scripts/network/authoritative_syn
 var _return_to_editor_on_exit: bool = false
 var _command_dialog: CommandDialog = null
 var _assign_weapons_dialog: AssignWeaponsDialog = null
+var _online_survival_score := -1
+var _online_survival_wave := 0
 var _mission_debrief_dialog: MissionDebriefDialogClass = null
 var _survival_difficulty_dialog: SurvivalDifficultyDialogClass = null
 var _pause_menu: AcceptDialog = null
@@ -1670,7 +1672,7 @@ func _open_mission_debrief_dialog() -> void:
 		return
 	if not _game_state.scenario_ended:
 		return
-	_mission_debrief_dialog.bind_game_state(_game_state)
+	_mission_debrief_dialog.bind_game_state(_game_state, _online_survival_score, _online_survival_wave)
 	_mission_debrief_dialog.popup_centered()
 
 
@@ -1688,8 +1690,9 @@ func _on_mission_debrief_finished() -> void:
 		return
 	## Return to lobby if this was an online multiplayer match.
 	if GameModeManager.is_local_multiplayer():
+		var return_scene := "res://scenes/lobby_browser.tscn" if NetworkClient.solo_mode.is_empty() else "res://scenes/mode_select.tscn"
 		NetworkClient.disconnect_from_server()
-		get_tree().call_deferred("change_scene_to_file", "res://scenes/lobby_browser.tscn")
+		get_tree().call_deferred("change_scene_to_file", return_scene)
 		return
 	get_tree().call_deferred("change_scene_to_file", "res://scenes/mode_select.tscn")
 
@@ -1699,6 +1702,8 @@ func _on_retreat_requested() -> void:
 		return
 	if GameModeManager.is_local_multiplayer():
 		NetworkClient.send_leave_match()
+		if not NetworkClient.solo_mode.is_empty():
+			_on_mission_debrief_finished()
 		return
 	var team_id := _game_state.local_team_id()
 	if ScenarioRulesClass.request_retreat(_game_state, team_id):
@@ -3409,7 +3414,8 @@ func _on_network_deployment_ended() -> void:
 func _on_network_scenario_time(payload: Dictionary) -> void:
 	if _game_state == null:
 		return
-	RejoinStoreClass.touch()
+	if NetworkClient.solo_mode.is_empty():
+		RejoinStoreClass.touch()
 	_game_state.scenario_time_remaining_sec = float(payload.get("timeRemainingSec", 0.0))
 	if payload.has("usaKillPoints"):
 		_game_state.team_kill_points[Team.USA] = int(payload.get("usaKillPoints", 0))
@@ -3493,6 +3499,8 @@ func _on_network_match_ended(payload: Dictionary) -> void:
 	## PP earned this match (from server, Phase 13)
 	_game_state.team_pp_earned[Team.USA] = int(payload.get("usaPPEarned", 0))
 	_game_state.team_pp_earned[Team.GERMANY] = int(payload.get("germanyPPEarned", 0))
+	_online_survival_score = int(payload.get("survivalScore", -1))
+	_online_survival_wave = int(payload.get("survivalWave", 0))
 	_on_scenario_ended()
 
 
@@ -3542,12 +3550,14 @@ func _on_reconnect_started() -> void:
 
 func _on_reconnect_failed() -> void:
 	_stop_reconnect_countdown()
-	GameLog.log_system("[Main] Reconnect failed — returning to lobby.")
+	var solo_disconnected := not NetworkClient.solo_mode.is_empty()
+	var return_scene := "res://scenes/mode_select.tscn" if solo_disconnected else "res://scenes/lobby_browser.tscn"
+	GameLog.log_system("[Main] Solo connection lost — returning to menu." if solo_disconnected else "[Main] Reconnect failed — returning to lobby.")
 	NetworkClient.disconnect_from_server()
 	if _command_bar != null:
-		_command_bar.show_status("Reconnect failed. Returning to lobby.")
+		_command_bar.show_status("Connection lost. Returning to menu." if solo_disconnected else "Reconnect failed. Returning to lobby.")
 		_command_bar.cleanup_chat()
-	get_tree().call_deferred("change_scene_to_file", "res://scenes/lobby_browser.tscn")
+	get_tree().call_deferred("change_scene_to_file", return_scene)
 
 
 func _start_reconnect_countdown() -> void:

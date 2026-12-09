@@ -106,6 +106,8 @@ export interface MatchEndedInfo {
   /** clientId -> teamId for all connected clients */
   clientTeams: Map<string, number | null>;
   replayData: ReplayData | null;
+  survivalScore?: number;
+  survivalWave?: number;
 }
 
 export type OnMatchEndedCallback = (info: MatchEndedInfo) => void;
@@ -115,6 +117,10 @@ export interface MatchOptions {
   startDriver?: boolean;
   /** Override scenario time in seconds (default 900 = 15 min). */
   scenarioTimeSec?: number;
+  /** A private single-player match uses this human side in place of two connected teams. */
+  singlePlayerTeam?: number;
+  matchId?: string;
+  survival?: boolean;
 }
 
 const DIAG_INTERVAL_MSEC = 5000;
@@ -126,7 +132,9 @@ export interface MatchClient {
 }
 
 export class LocalMatch {
-  readonly matchId = MATCH_ID;
+  readonly matchId: string;
+  private readonly singlePlayerTeam: number | null;
+  private readonly survival: boolean;
   readonly dbMatchId: string;
   readonly gameState: GameState;
   private readonly clients = new Map<string, MatchClient>();
@@ -153,8 +161,11 @@ export class LocalMatch {
 
   constructor(mapId = DEFAULT_MAP_ID, options: MatchOptions = {}) {
     this.dbMatchId = randomUUID();
+    this.matchId = options.matchId ?? MATCH_ID;
+    this.singlePlayerTeam = options.singlePlayerTeam ?? null;
+    this.survival = options.survival === true;
     const map = MapData.loadFromRepo(mapId);
-    this.gameState = new GameState(map, options.scenarioTimeSec);
+    this.gameState = new GameState(map, options.scenarioTimeSec, this.matchId);
     this.replay.captureInitialState(this.gameState);
     // Start paused, waiting for both sides to connect.
     this.phase = "created";
@@ -214,13 +225,19 @@ export class LocalMatch {
       if (client.teamId === 1) hasUsa = true;
       if (client.teamId === 2) hasGermany = true;
     }
-    if (hasUsa && hasGermany) {
+    const hasRequiredPlayers = this.singlePlayerTeam === null
+      ? hasUsa && hasGermany
+      : this.singlePlayerTeam === TEAM_USA ? hasUsa : hasGermany;
+    if (hasRequiredPlayers) {
       this.matchStarted = true;
-      console.log("Both sides connected — waiting for clients to finish loading…");
+      console.log(this.singlePlayerTeam === null
+        ? "Both sides connected — waiting for clients to finish loading…"
+        : "Solo player connected — waiting for client to finish loading…");
       this.broadcast({
         type: "match_starting",
         matchId: this.matchId,
-        message: "Both sides connected. Deploy your soldiers!",
+        message: this.singlePlayerTeam === null
+          ? "Both sides connected. Deploy your soldiers!" : "Deploy your soldiers!",
         deploymentTimeSec: LocalMatch.DEPLOYMENT_TIME_SEC,
       });
       this.checkAllClientsReady();
@@ -276,6 +293,18 @@ export class LocalMatch {
 
   removeClient(clientId: string): void {
     this.clients.delete(clientId);
+  }
+
+  /** Stop an abandoned private match without recording it as a completed result. */
+  dispose(): void {
+    if (this.clientReadyTimer) {
+      clearTimeout(this.clientReadyTimer);
+      this.clientReadyTimer = null;
+    }
+    this.stopDriver();
+    this.clock.stop();
+    this.phase = "ended";
+    this.clients.clear();
   }
 
   sendSnapshot(ws: WebSocket): void {
@@ -833,9 +862,15 @@ export class LocalMatch {
         const usaWon = winner === WINNER_USA;
         const germanyWon = winner === WINNER_GERMANY;
 
-        // Calculate Prestige Points earned by each side
-        const usaPPEarned = calculatePP(usaWon, isDraw, usaKills, usaTerrainPts);
-        const germanyPPEarned = calculatePP(germanyWon, isDraw, germanyKills, germanyTerrainPts);
+        // Private play is not ranked. Score the initial Survival wave on the server.
+        const usaPPEarned = this.singlePlayerTeam === null
+          ? calculatePP(usaWon, isDraw, usaKills, usaTerrainPts) : 0;
+        const germanyPPEarned = this.singlePlayerTeam === null
+          ? calculatePP(germanyWon, isDraw, germanyKills, germanyTerrainPts) : 0;
+        const survivalResult = this.survival ? {
+          survivalScore: Math.max(0, totalPoints(this.gameState.scenario, TEAM_USA)),
+          survivalWave: 1,
+        } : {};
 
         this.broadcast({
           type: "match_ended",
@@ -845,6 +880,7 @@ export class LocalMatch {
           winner,
           endCauseMessage: endCauseMessage(this.gameState.scenario.endCause),
           winnerMessage: winnerDisplayName(winner),
+          ...survivalResult,
           usaKillPoints: this.gameState.scenario.killPoints[1] ?? 0,
           usaTerrainPoints: usaTerrainPts,
           usaTotalPoints: totalPoints(this.gameState.scenario, 1),
@@ -885,6 +921,7 @@ export class LocalMatch {
             germanyPPEarned,
             clientTeams,
             replayData: this.replay.getReplayData(),
+            ...survivalResult,
           });
         }
       }

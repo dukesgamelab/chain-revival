@@ -22,7 +22,6 @@ import { executeGrenade } from "./grenade_system";
 import {
   TEAM_USA,
   TEAM_GERMANY,
-  MATCH_ID,
   type Vec2i,
   type MoveCommandIntent,
   type FaceCommandIntent,
@@ -183,7 +182,7 @@ export class AiCommanderFramework {
       case "move_command": {
         const intent: MoveCommandIntent = {
           type: "move_command",
-          matchId: MATCH_ID,
+          matchId: state.matchId,
           requestId: `ai-${teamId}-${Date.now()}`,
           teamId: Number(command.teamId),
           soldierId: Number(command.soldierId),
@@ -198,7 +197,7 @@ export class AiCommanderFramework {
       case "face_command": {
         const intent: FaceCommandIntent = {
           type: "face_command",
-          matchId: MATCH_ID,
+          matchId: state.matchId,
           requestId: `ai-${teamId}-${Date.now()}`,
           teamId: Number(command.teamId),
           soldierId: Number(command.soldierId),
@@ -213,7 +212,7 @@ export class AiCommanderFramework {
       case "fire_at_command": {
         const intent: FireAtCommandIntent = {
           type: "fire_at_command",
-          matchId: MATCH_ID,
+          matchId: state.matchId,
           requestId: `ai-${teamId}-${Date.now()}`,
           teamId: Number(command.teamId),
           soldierId: Number(command.soldierId),
@@ -229,7 +228,7 @@ export class AiCommanderFramework {
       case "grenade_command": {
         const intent: GrenadeCommandIntent = {
           type: "grenade_command",
-          matchId: MATCH_ID,
+          matchId: state.matchId,
           requestId: `ai-${teamId}-${Date.now()}`,
           teamId: Number(command.teamId),
           soldierId: Number(command.soldierId),
@@ -242,7 +241,7 @@ export class AiCommanderFramework {
       case "position_command": {
         const intent: PositionCommandIntent = {
           type: "position_command",
-          matchId: MATCH_ID,
+          matchId: state.matchId,
           requestId: `ai-${teamId}-${Date.now()}`,
           teamId: Number(command.teamId),
           soldierId: Number(command.soldierId),

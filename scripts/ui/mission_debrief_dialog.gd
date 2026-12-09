@@ -14,6 +14,8 @@ var _body: VBoxContainer = null
 var _close_countdown_sec: float = 23.0
 var _countdown_label: Label = null
 var _finish_emitted: bool = false
+var _online_survival_score := -1
+var _online_survival_wave := 0
 
 
 func _ready() -> void:
@@ -47,8 +49,10 @@ func _process(delta: float) -> void:
 		hide()
 
 
-func bind_game_state(game_state: GameState) -> void:
+func bind_game_state(game_state: GameState, online_survival_score := -1, online_survival_wave := 0) -> void:
 	_game_state = game_state
+	_online_survival_score = online_survival_score
+	_online_survival_wave = online_survival_wave
 	_close_countdown_sec = 23.0
 	_finish_emitted = false
 	_rebuild_content()
@@ -108,6 +112,8 @@ func _rebuild_content() -> void:
 	var title := _header("Mission-End Debriefing", 20)
 	root.add_child(title)
 	root.add_child(_body_label(ScenarioEndCauseClass.display_name(_game_state.end_cause), true))
+	if _online_survival_score >= 0:
+		root.add_child(_body_label("Survival wave %d • Score: %d" % [_online_survival_wave, _online_survival_score], true))
 	root.add_child(_body_label(ScenarioWinnerClass.display_name(_game_state.winner), true))
 
 	var top := HBoxContainer.new()

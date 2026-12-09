@@ -1,0 +1,193 @@
+import type { WebSocket } from "ws";
+import { randomUUID } from "node:crypto";
+import { devGuestsAllowed, isValidDevGuestId } from "./dev_lobby";
+import {
+  LocalMatch, parseFaceIntent, parseFireAtIntent, parseFireControlIntent, parseGrenadeIntent,
+  parseMoveIntent, parsePositionIntent,
+} from "./match";
+import { onlineModeEvents } from "./online_mode_events";
+import { getUserId } from "./supabase_auth";
+import { getPlayerFlags } from "./supabase_client";
+import { TEAM_GERMANY, TEAM_USA } from "./types";
+
+type Request = Record<string, unknown>;
+const configuredLimit = Number(process.env.MAX_ONLINE_SOLO_SESSIONS ?? "8");
+const MAX_SESSIONS = Number.isInteger(configuredLimit) && configuredLimit >= 0 && configuredLimit <= 64
+  ? configuredLimit : 8;
+const READY_TIMEOUT_MS = 45_000;
+const activeSessions = new Set<SoloSession>();
+const activePlayers = new Set<string>();
+
+/** An isolated, unranked match. It never enters public side/lobby bookkeeping. */
+export class SoloSession {
+  private match: LocalMatch | null = null;
+  private playerKey: string | null = null;
+  private closed = false;
+  private readyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(private readonly ws: WebSocket, private readonly clientId: string) {}
+
+  async start(hello: Request): Promise<void> {
+    if (hello.soloMode !== "survival") {
+      this.reject("That online mode is not available on this server.");
+      return;
+    }
+    if (activeSessions.size >= MAX_SESSIONS) {
+      this.reject("All online solo slots are busy. Try again shortly.");
+      return;
+    }
+    activeSessions.add(this);
+    this.readyTimer = setTimeout(() => this.reject("Online match loading timed out."), READY_TIMEOUT_MS);
+    this.readyTimer.unref();
+    let userId: string | null = null;
+    let playerKey: string;
+    const guestId = typeof hello.devGuestId === "string" ? hello.devGuestId : "";
+    if (guestId) {
+      if (!devGuestsAllowed() || !isValidDevGuestId(guestId) || hello.authToken) {
+        this.reject("Dev guests are not available for this session.");
+        return;
+      }
+      playerKey = guestId;
+    } else {
+      userId = typeof hello.authToken === "string" ? getUserId(hello.authToken) : null;
+      if (!userId) {
+        this.reject("Sign in to play online.");
+        return;
+      }
+      // Bound the reservation if the account backend stops responding.
+      let profileTimer: ReturnType<typeof setTimeout> | undefined;
+      const flags = await Promise.race([
+        getPlayerFlags(userId),
+        new Promise<null>(resolve => { profileTimer = setTimeout(() => resolve(null), 4500); }),
+      ]).finally(() => clearTimeout(profileTimer));
+      if (this.closed || this.ws.readyState !== this.ws.OPEN) return;
+      if (!flags) {
+        this.reject("Could not verify your player profile. Please try again.");
+        return;
+      }
+      if (flags.is_banned) {
+        this.reject(flags.ban_reason ?? "This account is banned.");
+        return;
+      }
+      playerKey = userId;
+    }
+    if (activePlayers.has(playerKey)) {
+      this.reject("You already have an online solo match open.");
+      return;
+    }
+    this.playerKey = playerKey;
+    activePlayers.add(playerKey);
+    try {
+      const match = new LocalMatch("ff_farm_survival", {
+        matchId: "solo-" + randomUUID(), singlePlayerTeam: TEAM_USA, survival: true,
+      });
+      this.match = match;
+      match.setupAi({ aiTeams: [TEAM_GERMANY], plans: { [TEAM_GERMANY]: "attack_center" } });
+      match.onMatchEnded = info => {
+        this.releaseSlot();
+        if (info.survivalScore !== undefined && info.survivalWave !== undefined) {
+          onlineModeEvents.emit("survival-completed", {
+            runId: info.dbMatchId, userId, score: info.survivalScore, wave: info.survivalWave,
+          });
+        }
+      };
+      match.attachClient(this.clientId, this.ws);
+      this.send({ type: "welcome", message: "Private online Survival", matchId: match.matchId, clientId: this.clientId, teamSize: 1 });
+      this.send({ type: "side_assigned", side: "USA", teamId: TEAM_USA, matchId: match.matchId });
+      match.setClientTeam(this.clientId, TEAM_USA);
+      this.send({ type: "match_ready" });
+      match.sendSnapshot(this.ws);
+    } catch (err) {
+      console.error("[Solo] Could not start match:", err);
+      this.reject("Could not create the solo match. Please try again.");
+    }
+  }
+
+  handle(message: Request): void {
+    const match = this.match;
+    if (!match) return;
+    if (message.type === "leave_match") {
+      this.dispose();
+      this.ws.close(1000, "Left solo match");
+      return;
+    }
+    if (message.type === "client_ready") {
+      this.clearReadyTimer();
+      match.handleClientReady(this.clientId);
+      return;
+    }
+    if (message.type === "join_match") {
+      match.sendSnapshot(this.ws);
+      return;
+    }
+    if (message.type === "ping") {
+      this.send({ type: "pong", serverTime: Date.now(), echoTimestamp: message.echoTimestamp });
+      return;
+    }
+    if (message.matchId !== match.matchId) return;
+    switch (message.type) {
+      case "move_command": {
+        const intent = parseMoveIntent(message);
+        if (intent) match.handleMove(this.clientId, intent);
+        break;
+      }
+      case "face_command": {
+        const intent = parseFaceIntent(message);
+        if (intent) match.handleFace(this.clientId, intent);
+        break;
+      }
+      case "position_command": {
+        const intent = parsePositionIntent(message);
+        if (intent) match.handlePosition(this.clientId, intent);
+        break;
+      }
+      case "fire_control_command": {
+        const intent = parseFireControlIntent(message);
+        if (intent) match.handleFireControl(this.clientId, intent);
+        break;
+      }
+      case "fire_at_command": {
+        const intent = parseFireAtIntent(message);
+        if (intent) match.handleFireAt(this.clientId, intent);
+        break;
+      }
+      case "grenade_command": {
+        const intent = parseGrenadeIntent(message);
+        if (intent) match.handleGrenade(this.clientId, intent);
+        break;
+      }
+    }
+  }
+
+  dispose(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.clearReadyTimer();
+    this.releaseSlot();
+    this.match?.dispose();
+    this.match = null;
+  }
+
+  private clearReadyTimer(): void {
+    if (this.readyTimer) {
+      clearTimeout(this.readyTimer);
+      this.readyTimer = null;
+    }
+  }
+
+  private releaseSlot(): void {
+    activeSessions.delete(this);
+    if (this.playerKey) activePlayers.delete(this.playerKey);
+    this.playerKey = null;
+  }
+
+  private reject(reason: string): void {
+    this.send({ type: "solo_rejected", reason });
+    this.dispose();
+    this.ws.close(1008, "Solo match unavailable");
+  }
+
+  private send(payload: unknown): void {
+    if (this.ws.readyState === this.ws.OPEN) this.ws.send(JSON.stringify(payload));
+  }
+}

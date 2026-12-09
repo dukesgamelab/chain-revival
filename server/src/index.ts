@@ -16,6 +16,7 @@ import {
   type MatchOptions,
 } from "./match";
 import { getUserId } from "./supabase_auth";
+import { SoloSession } from "./solo_session";
 import {
   type ClientRecord,
   type SideName,
@@ -941,14 +942,40 @@ httpServer.listen(PORT, HOST, () => {
 
 wss.on("connection", (ws: WebSocket) => {
   const clientId = randomUUID();
-  registerClient(ws, clientId);
+  let soloSession: SoloSession | null = null;
+  let humanRegistered = false;
   console.log("Client connected (%s)", clientId);
 
   ws.on("message", (data: RawData) => {
-    handleMessage(ws, clientId, data.toString());
+    const raw = data.toString();
+    if (humanRegistered) {
+      void handleMessage(ws, clientId, raw);
+      return;
+    }
+    const message = safeParseJson(raw);
+    if (!message) return;
+    if (soloSession) {
+      soloSession.handle(message);
+      return;
+    }
+    if (message.type === "hello" && "soloMode" in message) {
+      soloSession = new SoloSession(ws, clientId);
+      void soloSession.start(message);
+      return;
+    }
+    if (message.type !== "ping") {
+      registerClient(ws, clientId);
+      humanRegistered = true;
+    }
+    void handleMessage(ws, clientId, raw);
   });
 
   ws.on("close", () => {
+    if (soloSession) {
+      soloSession.dispose();
+      return;
+    }
+    if (!humanRegistered) return;
     const record = getClient(clientId);
     publishLobbyDisconnect(record);
     const disconnectedSide = record?.assignedSide ?? null;

@@ -7,6 +7,7 @@ extends Node
 
 ## Default server URL. Override with --server=ws://192.168.x.x:3000 on the command line.
 const DEFAULT_SERVER_URL := "ws://127.0.0.1:3000"
+const ONLINE_SERVER_URL := "wss://chain-revival-ax0q1g.fly.dev"
 var server_url: String = DEFAULT_SERVER_URL
 var server_url_overridden: bool = false
 var selected_map_id: String = ""
@@ -15,6 +16,8 @@ var selected_lobby_id: String = ""
 var is_training: bool = false
 var match_length_sec: int = 0
 var is_regimental: bool = false
+var solo_mode: String = ""
+var _solo_rejection: String = ""
 const CLIENT_NAME := "Godot Client"
 const DevGuestScript := preload("res://scripts/network/dev_guest.gd")
 const DEFAULT_CONNECT_TIMEOUT_SEC := 5.0
@@ -115,10 +118,13 @@ func connect_for_local_multiplayer() -> void:
 	_connect_failed = false
 	_connecting = true
 	_emit_status()
+	var endpoint := server_url
+	if not solo_mode.is_empty() and not server_url_overridden and not DevGuestScript.is_enabled():
+		endpoint = ONLINE_SERVER_URL
 	var tls_opts: TLSOptions = null
-	if server_url.begins_with("wss://"):
+	if endpoint.begins_with("wss://"):
 		tls_opts = TLSOptions.client()
-	var err := _socket.connect_to_url(server_url, tls_opts)
+	var err := _socket.connect_to_url(endpoint, tls_opts)
 	if err != OK:
 		_connecting = false
 		_connect_failed = true
@@ -129,7 +135,7 @@ func connect_for_local_multiplayer() -> void:
 		return
 
 	set_process(true)
-	GameLog.log_system("[NetworkClient] Connecting to %s..." % server_url)
+	GameLog.log_system("[NetworkClient] Connecting to %s..." % endpoint)
 
 
 func connect_and_wait(timeout_sec: float = DEFAULT_CONNECT_TIMEOUT_SEC) -> bool:
@@ -155,6 +161,23 @@ func connect_and_wait(timeout_sec: float = DEFAULT_CONNECT_TIMEOUT_SEC) -> bool:
 		"[NetworkClient] Connection failed — start the server first: cd server && npm run dev"
 	)
 	return false
+
+
+func start_solo_and_wait(mode: String) -> String:
+	disconnect_from_server()
+	solo_mode = mode
+	if not await connect_and_wait():
+		return "Could not connect to the game server."
+	var deadline := Time.get_ticks_msec() + int(DEFAULT_SNAPSHOT_TIMEOUT_SEC * 1000.0)
+	while Time.get_ticks_msec() < deadline:
+		if not _solo_rejection.is_empty():
+			return _solo_rejection
+		if not _connected:
+			return "The server closed the solo session."
+		if match_ready_received and PlayerSides.has_assignment() and not last_snapshot.is_empty():
+			return ""
+		await get_tree().process_frame
+	return "The server did not start the solo match. It may need an update."
 
 
 func request_side_and_wait(
@@ -366,6 +389,8 @@ func send_json(data: Dictionary) -> void:
 func disconnect_from_server() -> void:
 	_reconnecting = false
 	_reconnect_attempts = 0
+	solo_mode = ""
+	_solo_rejection = ""
 	_reset_socket()
 	PlayerSides.clear()
 	_emit_status()
@@ -426,6 +451,9 @@ func _on_disconnected() -> void:
 	_connecting = false
 
 	if was_connected and match_ready_received and PlayerSides.has_assignment() and not _reconnecting:
+		if not solo_mode.is_empty():
+			reconnect_failed.emit()
+			return
 		GameLog.log_system("[NetworkClient] Disconnected during match — starting reconnect.")
 		_start_reconnect_loop()
 		return
@@ -464,6 +492,10 @@ func _send_hello() -> void:
 			hello["isAdmin"] = true
 		if SupabaseAuth.is_moderator:
 			hello["isModerator"] = true
+	if not solo_mode.is_empty():
+		hello["soloMode"] = solo_mode
+		send_json(hello)
+		return
 	if not selected_map_id.is_empty():
 		hello["mapId"] = selected_map_id
 	if selected_team_size > 1:
@@ -530,6 +562,8 @@ func _handle_message(message: Dictionary) -> void:
 			_on_side_assigned(str(message.get("side", "")))
 		"side_denied":
 			_on_side_denied(str(message.get("reason", "Side denied")))
+		"solo_rejected":
+			_solo_rejection = str(message.get("reason", "Could not start solo match."))
 		"match_ready":
 			match_ready_received = true
 			match_ready.emit()
