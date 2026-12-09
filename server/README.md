@@ -50,3 +50,14 @@ on Farm Fight (`ff_farm`).
 | S→C | `movement_tick` | Authoritative tile steps / completions |
 
 Single-player / Offline Quick Start never talks to this server.
+
+### Optional Discord match feed
+
+Set `DISCORD_MULTIPLAYER_WEBHOOK_URL` as a server secret to enable the
+`#multiplayer-matches` feed. Never place webhook URLs in Godot build config or
+the repository. The server polls registered public lobbies and emits new lobby
+announcements, match starts, and results. Training and regimental rooms,
+private solo sessions, development guests, and unrecognized lobby references
+are excluded. `PUBLIC_GAME_SERVER_URL` overrides the exact public game-server
+URL used to select eligible lobby rows; set this explicitly on staging.
+With no webhook configured, posting is disabled.

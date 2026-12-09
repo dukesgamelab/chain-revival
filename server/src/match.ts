@@ -162,6 +162,7 @@ export class LocalMatch {
 
   /** Set by index.ts to record match results in Supabase. */
   onMatchEnded: OnMatchEndedCallback | null = null;
+  onMatchStarted: (() => void) | null = null;
 
   constructor(mapId = DEFAULT_MAP_ID, options: MatchOptions = {}) {
     this.dbMatchId = randomUUID();
@@ -279,6 +280,7 @@ export class LocalMatch {
     this.deploymentRemainingSec = LocalMatch.DEPLOYMENT_TIME_SEC;
     this.phase = "running";
     this.startDriver();
+    this.onMatchStarted?.();
     console.log("All clients ready — deployment phase (%ds)!", LocalMatch.DEPLOYMENT_TIME_SEC);
   }
 
@@ -293,6 +295,7 @@ export class LocalMatch {
     this.deploymentRemainingSec = LocalMatch.DEPLOYMENT_TIME_SEC;
     this.phase = "running";
     this.startDriver();
+    this.onMatchStarted?.();
   }
 
   removeClient(clientId: string): void {

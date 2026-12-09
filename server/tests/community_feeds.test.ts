@@ -1,0 +1,39 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { publicLobby } from "../src/public_lobbies";
+import { discordText, discordWebhook } from "../src/discord_feeds";
+
+const server = "wss://test.example.com";
+const lobby = {
+  id: "c8f50636-e9df-4b3f-9a14-cbe19f604d4e", room_number: 8,
+  host_regiment_id: null, server_url: server, host_id: "private",
+  match_name: "Open game", map_id: "ff_farm", team_size: 1,
+  status: "waiting", current_players: 1, max_players: 2,
+};
+
+test("list exposes only safe fields for an open public room on this server", () => {
+  assert.deepEqual(publicLobby(lobby, server)?.game, {
+    id: lobby.id, name: lobby.match_name, mapId: lobby.map_id, teamSize: 1, roomNumber: 8,
+    status: "waiting", players: 1, maxPlayers: 2, joinable: true,
+  });
+  for (const row of [
+    { ...lobby, room_number: 3 }, { ...lobby, room_number: 5 },
+    { ...lobby, room_number: null }, { ...lobby, host_regiment_id: "regiment" },
+    { ...lobby, server_url: "wss://unrelated.example.com" }, { ...lobby, status: "finished" },
+  ]) {
+    assert.equal(publicLobby(row, server), null);
+  }
+  assert.equal(publicLobby({...lobby, current_players: 2}, server)?.game.joinable, false);
+  assert.equal(publicLobby({...lobby, status: "in_progress"}, server)?.game.joinable, false);
+});
+
+test("webhook accepts only a modern HTTPS Discord channel webhook and sanitizes display text", () => {
+  assert.equal(discordWebhook("https://discord.com/api/webhooks/1/fake-token")?.host, "discord.com");
+  for (const invalid of [undefined, "http://discord.com/api/webhooks/1/fake-token",
+    "https://discord.com.evil.example/api/webhooks/1/fake-token",
+    "https://discord.com/api/webhooks/1/fake-token?wait=true",
+    "https://discord.com/api/channels/1"]) {
+    assert.equal(discordWebhook(invalid), null);
+  }
+  assert.equal(discordText("@everyone\n**test** <@123>"), "everyone test 123");
+});

@@ -56,6 +56,9 @@ import {
   END_CAUSE_FORFEIT,
 } from "./scenario_rules";
 
+import { announceMultiplayer, matchLobby, startLobbyAnnouncements } from "./discord_feeds";
+import type { PublicGame } from "./public_lobbies";
+
 const PORT = parseInt(process.env.PORT ?? "3000", 10);
 let match = new LocalMatch();
 wireMatchCallbacks(match);
@@ -200,7 +203,21 @@ function handleMatchEnded(info: MatchEndedInfo): void {
 
 /** Wire the match-ended callback on a fresh match instance. */
 function wireMatchCallbacks(m: LocalMatch): void {
-  m.onMatchEnded = handleMatchEnded;
+  let publicLobby: Promise<PublicGame | null> | undefined;
+  m.onMatchStarted = () => {
+    if (isTrainingMatch || isRegimentalMatch) return;
+    publicLobby = matchLobby(getAssignedClients());
+    void publicLobby.then(game => { if (game) announceMultiplayer("start", game); });
+  };
+  m.onMatchEnded = info => {
+    void publicLobby?.then(game => {
+      if (!game) return;
+      const winner = info.winner === WINNER_USA ? "USA wins"
+        : info.winner === WINNER_GERMANY ? "Germany wins" : "Draw";
+      announceMultiplayer("result", game, `${winner} · USA ${info.usaTotalPoints} – Germany ${info.germanyTotalPoints}`);
+    });
+    handleMatchEnded(info);
+  };
 }
 
 /** Reset to a fresh match when the previous one has ended. */
@@ -934,6 +951,7 @@ httpServer.listen(PORT, HOST, () => {
     ? "Dev guests enabled. Guest identities are accepted and are not written to Supabase."
     : "Dev guests disabled. Set ALLOW_DEV_GUESTS=1 to test with local guest clients.");
   console.log(`Authoritative match ${MATCH_ID} ready`);
+  startLobbyAnnouncements();
   if (HOST === "0.0.0.0") {
     console.log("LAN enabled — other machines can connect using this PC's IP address.");
   }
