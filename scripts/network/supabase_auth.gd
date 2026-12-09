@@ -56,6 +56,7 @@ var _refresh_timer: Timer
 const REFRESH_MARGIN_SEC := 60.0
 const SESSION_SAVE_PATH := "user://supabase_session.json"
 const DevGuestScript := preload("res://scripts/network/dev_guest.gd")
+const JoinLink := preload("res://scripts/network/lobby_join_link.gd")
 
 
 func _ready() -> void:
@@ -71,6 +72,9 @@ func _ready() -> void:
 	_refresh_timer.timeout.connect(_on_refresh_timer)
 	add_child(_refresh_timer)
 
+	JoinLink.capture_startup()
+	if JoinLink.duplicate_activation:
+		return
 	if DevGuestScript.is_enabled():
 		GameLog.log_system("[SupabaseAuth] Dev guest mode: not loading or sharing the saved account.")
 		return

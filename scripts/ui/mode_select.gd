@@ -14,6 +14,7 @@ const MatchConfigClass := preload("res://scripts/core/match_config.gd")
 const MatchConfigStoreClass := preload("res://scripts/core/match_config_store.gd")
 const AutoUpdaterClass := preload("res://scripts/network/auto_updater.gd")
 const DevGuestScript := preload("res://scripts/network/dev_guest.gd")
+const JoinLink := preload("res://scripts/network/lobby_join_link.gd")
 
 @onready var _single_player_button: Button = $Center/Panel/Margin/VBox/SinglePlayerButton
 @onready var _multiplayer_button: Button = $Center/Panel/Margin/VBox/MultiplayerButton
@@ -35,6 +36,10 @@ var _sign_in_label: Label
 var _online_solo_buttons: HBoxContainer
 
 func _ready() -> void:
+	if JoinLink.duplicate_activation:
+		OS.alert("Chain Revival is already open. Use the room code from the website, or close the other window and open the link again.", "Join Lobby")
+		get_tree().quit()
+		return
 	CocUiTheme.apply_to(self)
 	_single_player_button.pressed.connect(_on_single_player_pressed)
 	_multiplayer_button.pressed.connect(_on_multiplayer_pressed)
@@ -57,7 +62,10 @@ func _ready() -> void:
 	_add_version_label()
 	_add_settings_button()
 	_add_quit_button()
-	_show_first_launch_hint()
+	if JoinLink.pending_lobby_id.is_empty():
+		_show_first_launch_hint()
+	else:
+		_add_linked_lobby_button()
 	_check_for_updates()
 
 
@@ -103,6 +111,25 @@ func _on_online_solo_pressed(solo_mode: String) -> void:
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered()
+
+
+func _add_linked_lobby_button() -> void:
+	if BuildConfig.is_survival_playtest() or DevGuestScript.is_enabled():
+		return
+	if JoinLink.confirmed and SupabaseAuth.is_signed_in:
+		_on_multiplayer_pressed.call_deferred()
+		return
+	var button := Button.new()
+	button.text = "Join Linked Lobby"
+	button.custom_minimum_size = Vector2(400, 44)
+	button.add_theme_font_size_override("font_size", 20)
+	button.pressed.connect(func():
+		JoinLink.confirmed = true
+		_on_multiplayer_pressed()
+	)
+	var menu := _multiplayer_button.get_parent()
+	menu.add_child(button)
+	menu.move_child(button, _multiplayer_button.get_index() + 1)
 
 
 func _add_dev_guest_button() -> void:
@@ -551,10 +578,41 @@ func _on_settings_pressed() -> void:
 	_build_audio_tab(tabs)
 	_build_graphics_tab(tabs)
 	_build_controls_tab(tabs)
+	if JoinLink.can_register() and not BuildConfig.is_survival_playtest():
+		_build_join_links_tab(tabs)
 
 	add_child(dlg)
 	_settings_dialog = dlg
 	dlg.popup_centered()
+
+
+func _build_join_links_tab(tabs: TabContainer) -> void:
+	var panel := VBoxContainer.new()
+	panel.name = "Join Links"
+	panel.add_theme_constant_override("separation", 12)
+	tabs.add_child(panel)
+
+	var help := Label.new()
+	help.text = "Allow the website or Discord to open this copy of Chain Revival. If you move the game, enable links again from the new location."
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	help.add_theme_font_size_override("font_size", 18)
+	panel.add_child(help)
+
+	var status := Label.new()
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for enable in [true, false]:
+		var button := Button.new()
+		button.text = "Enable Windows Join Links" if enable else "Disable Windows Join Links"
+		button.pressed.connect(_set_join_link_registration.bind(enable, status))
+		panel.add_child(button)
+	panel.add_child(status)
+
+
+func _set_join_link_registration(enabled: bool, status: Label) -> void:
+	if JoinLink.write_registration(enabled):
+		status.text = "Windows join links are enabled for this copy." if enabled else "Windows join links are disabled."
+	else:
+		status.text = "Windows could not change the setting. You can still use a room code in Multiplayer."
 
 
 func _build_audio_tab(tabs: TabContainer) -> void:

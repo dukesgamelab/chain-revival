@@ -14,6 +14,7 @@ const LEADERBOARD_SCENE := "res://scenes/leaderboard.tscn"
 const REGIMENT_SCENE := "res://scenes/regiment_browser.tscn"
 const ADMIN_SCENE := "res://scenes/admin_browser.tscn"
 const LobbyClientClass := preload("res://scripts/network/lobby_client.gd")
+const JoinLink := preload("res://scripts/network/lobby_join_link.gd")
 const LobbyRosterScript := preload("res://scripts/network/lobby_roster.gd")
 const DevLobbyClientClass := preload("res://scripts/network/dev_lobby_client.gd")
 const DevGuestScript := preload("res://scripts/network/dev_guest.gd")
@@ -72,6 +73,8 @@ var _hosted_lobby_id: String = ""
 var _joined_lobby_id: String = ""
 var _active_room_number: int = 0
 var _starting_match: bool = false
+var _linked_lobby_join_id := ""
+var _linked_lobby_lookup_running := false
 ## Match this client was in before the game closed: {lobby_id, server_url}, or empty.
 var _rejoin: Dictionary = {}
 
@@ -137,6 +140,53 @@ func _ready() -> void:
 	if not DevGuestScript.is_enabled():
 		SupabaseRealtime.subscribe_changes("lobby_presence", _on_presence_change)
 		SupabaseRealtime.subscribe_changes("lobby_members", _on_member_change)
+
+
+func _join_linked_public_lobby() -> void:
+	var lobby_id := JoinLink.take_confirmed_lobby()
+	if lobby_id.is_empty():
+		return
+	if not SupabaseAuth.is_signed_in or SupabaseAuth.is_banned:
+		_set_status("Sign into an eligible account to join a linked lobby.", Color.ORANGE)
+		return
+	if not _rejoin.is_empty() or not _hosted_lobby_id.is_empty() or not _joined_lobby_id.is_empty():
+		_set_status("Leave or finish your current match before joining another lobby.", Color.ORANGE)
+		return
+
+	var lookup := HTTPRequest.new()
+	lookup.timeout = 6.0
+	lookup.max_redirects = 0
+	lookup.body_size_limit = 16384
+	add_child(lookup)
+	_linked_lobby_lookup_running = true
+	_set_status("Checking the linked public lobby...", Color.WHITE)
+	var err := lookup.request(JoinLink.PUBLIC_LOBBY_ENDPOINT + lobby_id)
+	if err != OK:
+		_linked_lobby_lookup_running = false
+		lookup.queue_free()
+		_set_status("Could not check the link. Pick an open room in Multiplayer.", Color.ORANGE)
+		return
+	var reply: Array = await lookup.request_completed
+	_linked_lobby_lookup_running = false
+	lookup.queue_free()
+	if not SupabaseAuth.is_signed_in or SupabaseAuth.is_banned:
+		return
+	var body: PackedByteArray = reply[3]
+	if reply[0] != HTTPRequest.RESULT_SUCCESS or reply[1] != 200:
+		_set_status("Could not find a joinable linked lobby. Pick an open room in Multiplayer.", Color.ORANGE)
+		return
+	var data: Variant = JSON.parse_string(body.get_string_from_utf8())
+	if not JoinLink.is_joinable_public_response(data, lobby_id):
+		_set_status("That lobby is no longer open. Pick another room in Multiplayer.", Color.ORANGE)
+		return
+	if not _rejoin.is_empty() or not _hosted_lobby_id.is_empty() or not _joined_lobby_id.is_empty() or _starting_match:
+		_set_status("Leave or finish your current match before joining another lobby.", Color.ORANGE)
+		return
+	_set_status("Joining the linked lobby...", Color.WHITE)
+	# This is the normal authenticated atomic join, including the server's
+	# current status/capacity check. The public lookup never reserves a seat.
+	_linked_lobby_join_id = lobby_id
+	_lobby_client.join_lobby(lobby_id)
 
 
 func _generate_room_config(count: int) -> void:
@@ -809,6 +859,9 @@ func _connect_signals() -> void:
 # ─────────────────────────────────────────────────────────────────────────
 
 func _on_room_action(room_number: int) -> void:
+	if _linked_lobby_lookup_running or not _linked_lobby_join_id.is_empty():
+		_set_status("Checking your linked lobby first...", Color.WHITE)
+		return
 	var room_data: Dictionary = _room_rows.get(room_number, {})
 	var lobby: Dictionary = room_data.get("lobby", {})
 
@@ -932,6 +985,13 @@ func _on_lobbies_listed(lobbies: Array) -> void:
 		var lobby: Dictionary = room_to_lobby.get(rn, {})
 		_update_room_row(rn, lobby)
 
+	# Wait for the normal room list so hosted rooms and rejoin state are
+	# restored before a linked join can reserve a seat.
+	if not DevGuestScript.is_enabled() and JoinLink.confirmed:
+		_join_linked_public_lobby.call_deferred()
+	if _linked_lobby_lookup_running or not _linked_lobby_join_id.is_empty():
+		return
+
 	# Check if our hosted/joined lobby transitioned to in_progress
 	var my_lobby_id := _hosted_lobby_id if not _hosted_lobby_id.is_empty() else _joined_lobby_id
 	if not my_lobby_id.is_empty():
@@ -1048,6 +1108,10 @@ func _on_lobby_created(lobby: Dictionary) -> void:
 
 
 func _on_lobby_joined(lobby: Dictionary) -> void:
+	if not _linked_lobby_join_id.is_empty():
+		_linked_lobby_join_id = ""
+		var room_number: Variant = lobby.get("room_number", 0)
+		_active_room_number = int(room_number) if room_number != null else 0
 	var status: String = lobby.get("status", "waiting")
 	if status == "in_progress":
 		_set_status("Joined! Starting match...", Color.GREEN)
@@ -1067,6 +1131,7 @@ func _on_lobby_joined(lobby: Dictionary) -> void:
 
 
 func _on_lobby_error(msg: String) -> void:
+	_linked_lobby_join_id = ""
 	if "409" in msg:
 		_set_status("Room already taken! Pick another room.", Color.ORANGE)
 	else:

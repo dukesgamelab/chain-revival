@@ -164,7 +164,9 @@ export function JoinLobby() {
         {joinable && (
           <>
             <p><strong className="text-cream">{game.name || `Room ${game.roomNumber}`}</strong> is open: {game.players}/{game.maxPlayers} players.</p>
-            <p className="mt-2">Open Chain Revival on Windows, sign in, select <strong>Multiplayer</strong>, and choose <strong>Join Room</strong> for room {game.roomNumber}.</p>
+            <a className="btn-signal mt-5 inline-flex" href={`chainrevival://join/${game.id}`}>Open Chain Revival</a>
+            <p className="mt-3 text-sm">If Windows doesn’t open the game, select <strong>Enable Windows Join Links</strong> in the game’s Settings. You can also join manually.</p>
+            <p className="mt-2">For manual join, open Chain Revival on Windows, sign in, select <strong>Multiplayer</strong>, and choose <strong>Join Room</strong> for room {game.roomNumber}.</p>
             <LobbyCode key={game.id} roomNumber={game.roomNumber} />
           </>
         )}
