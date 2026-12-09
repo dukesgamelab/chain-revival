@@ -70,6 +70,7 @@ func _add_online_solo_buttons() -> void:
 	vbox.add_child(_online_solo_buttons)
 	vbox.move_child(_online_solo_buttons, _survival_mode_button.get_index() + 1)
 	_add_online_solo_button("Survival - Online", "survival")
+	_add_online_solo_button("1v1 vs AI - Online", "bot_1v1")
 
 
 func _add_online_solo_button(label_text: String, solo_mode: String) -> void:
