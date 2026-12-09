@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../hooks/AuthProvider'
 import { useSiteSettings } from '../hooks/useSiteSettings'
+import { formatReleaseDate, getTaggedAsset, matchGitHubReleaseDate, matchingPublishedAt } from '../lib/releaseMetadata'
 
 function fileNameFromUrl(url: string) {
   if (!url) return 'Chain-Revival-Beta.zip'
@@ -23,12 +25,37 @@ function DownloadArrow() {
 export function Download() {
   const { settings } = useSiteSettings()
   const { user } = useAuth()
-  const hasDownload = settings.download_url !== ''
-  const rawVersion = String(settings.game_version ?? '').trim()
-  const version = rawVersion
-    ? (/^beta/i.test(rawVersion) ? rawVersion : `Beta ${rawVersion}`)
-    : 'Beta 0.1'
-  const fileName = fileNameFromUrl(settings.download_url)
+  const downloadUrl = String(settings.download_url ?? '').trim()
+  const hasDownload = downloadUrl !== ''
+  const taggedAsset = getTaggedAsset(downloadUrl)
+  const tag = taggedAsset?.tag ?? null
+  const stamp = tag ? tag.slice(1) : String(settings.game_version ?? '').trim()
+  const version = hasDownload && stamp ? stamp : '—'
+  const publishedAt = matchingPublishedAt(settings.game_release, downloadUrl, stamp)
+  const [legacyRelease, setLegacyRelease] = useState<{ url: string; date: string } | null>(null)
+  useEffect(() => {
+    if (!tag || publishedAt) return
+    // Older builds lack game_release. Look up the exact tagged release, never
+    // /latest (which excludes prereleases), and verify the attached ZIP.
+    const controller = new AbortController()
+    const request = async () => {
+      try {
+        const response = await fetch(
+          `https://api.github.com/repos/dukesgamelab/chain-revival/releases/tags/${encodeURIComponent(tag)}`,
+          { signal: controller.signal },
+        )
+        if (!response.ok) return
+        const date = matchGitHubReleaseDate(await response.json(), tag, downloadUrl)
+        if (date && !controller.signal.aborted) setLegacyRelease({ url: downloadUrl, date })
+      } catch {
+        // Missing/rate-limited metadata must not break downloading the build.
+      }
+    }
+    void request()
+    return () => controller.abort()
+  }, [downloadUrl, publishedAt, tag])
+  const releaseDate = formatReleaseDate(publishedAt ?? (legacyRelease?.url === downloadUrl ? legacyRelease.date : null))
+  const fileName = fileNameFromUrl(downloadUrl)
   const bugHref = user ? '/bugs' : '/login'
   const feedbackHref = user ? '/feedback' : '/login'
 
@@ -36,7 +63,7 @@ export function Download() {
     ['Version', version],
     ['Platform', 'Windows PC'],
     ['File size', '—'],
-    ['Updated', 'September 2026'],
+    ['Release date', releaseDate],
   ]
 
   return (
@@ -83,7 +110,7 @@ export function Download() {
           </div>
 
           {hasDownload ? (
-            <a href={settings.download_url} className="btn-signal mt-6 flex w-full justify-between px-4 py-3.5">
+            <a href={downloadUrl} className="btn-signal mt-6 flex w-full justify-between px-4 py-3.5">
               <span>Download the beta</span>
               <DownloadArrow />
             </a>
