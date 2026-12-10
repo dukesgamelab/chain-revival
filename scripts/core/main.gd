@@ -69,6 +69,13 @@ var _online_survival_wave := 0
 var _mission_debrief_dialog: MissionDebriefDialogClass = null
 var _survival_difficulty_dialog: SurvivalDifficultyDialogClass = null
 var _pause_menu: AcceptDialog = null
+var _pause_server_status: Label = null
+# The server normally sends scenario_time every half second.
+const SERVER_STATUS_STALE_MSEC := 3000
+var _server_status_match_id := ""
+var _server_status_sim_msec := -1
+var _server_status_last_advance := -1
+var _server_status_build := ""
 
 var _map_data = MapDataClass.create_default()
 var _session: GameSession = GameSessionClass.new([], [])
@@ -495,6 +502,8 @@ func _log_fireteam_loadouts() -> void:
 
 
 func _process(delta: float) -> void:
+	if _pause_menu != null and _pause_menu.visible:
+		_refresh_pause_server_status()
 	if not _boot_complete:
 		return
 	## Sim first (authoritative), then presentation so views reflect the latest tick.
@@ -2181,17 +2190,23 @@ func _toggle_pause_menu() -> void:
 		_pause_menu.hide()
 		return
 	if _pause_menu != null:
+		_refresh_pause_server_status()
 		_pause_menu.popup_centered()
 		return
 	var dlg := AcceptDialog.new()
 	dlg.title = "Paused"
 	dlg.ok_button_text = "Resume"
-	dlg.min_size = Vector2(280, 120)
+	dlg.min_size = Vector2(280, 145)
 	CocUiTheme.apply_to(dlg)
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 12)
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	dlg.add_child(vbox)
+	_pause_server_status = Label.new()
+	_pause_server_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pause_server_status.add_theme_font_size_override("font_size", 12)
+	vbox.add_child(_pause_server_status)
+	_refresh_pause_server_status()
 	var quit_btn := Button.new()
 	quit_btn.text = "Quit to Menu"
 	quit_btn.add_theme_font_size_override("font_size", 11)
@@ -2206,6 +2221,51 @@ func _toggle_pause_menu() -> void:
 	$UI.add_child(dlg)
 	_pause_menu = dlg
 	dlg.popup_centered()
+
+
+func _clear_pause_server_status() -> void:
+	_server_status_match_id = ""
+	_server_status_sim_msec = -1
+	_server_status_last_advance = -1
+	_server_status_build = ""
+
+
+func _track_pause_server_status(payload: Dictionary) -> void:
+	var match_id := str(payload.get("matchId", ""))
+	if match_id.is_empty() or match_id != NetworkClient.match_id:
+		return
+	var sim_msec := int(payload.get("simMsec", -1))
+	if sim_msec < 0:
+		return
+	if match_id != _server_status_match_id:
+		_clear_pause_server_status()
+		_server_status_match_id = match_id
+	if sim_msec <= _server_status_sim_msec:
+		return
+	if _server_status_sim_msec >= 0:
+		_server_status_last_advance = Time.get_ticks_msec()
+	_server_status_sim_msec = sim_msec
+	_server_status_build = str(payload.get("serverBuild", ""))
+
+
+func _refresh_pause_server_status() -> void:
+	if _pause_server_status == null:
+		return
+	var status := "Local simulation"
+	if GameModeManager.is_local_multiplayer():
+		if _game_state != null and _game_state.scenario_ended:
+			status = "Online · Match ended"
+		elif not NetworkClient.is_connected_to_server():
+			status = "Online · Disconnected"
+		elif not _server_status_match_id.is_empty() and _server_status_match_id == NetworkClient.match_id \
+				and _server_status_last_advance >= 0 \
+				and Time.get_ticks_msec() - _server_status_last_advance < SERVER_STATUS_STALE_MSEC:
+			var build := "Build unknown" if _server_status_build.is_empty() else "Server build " + _server_status_build
+			status = "Online · %s · Live" % build
+		else:
+			status = "Online · Waiting for match updates"
+	if _pause_server_status.text != status:
+		_pause_server_status.text = status
 
 
 func _apply_tutorial_button_mask() -> void:
@@ -3414,6 +3474,8 @@ func _on_network_deployment_ended() -> void:
 func _on_network_scenario_time(payload: Dictionary) -> void:
 	if _game_state == null:
 		return
+	if not _game_state.scenario_ended:
+		_track_pause_server_status(payload)
 	if NetworkClient.solo_mode.is_empty():
 		RejoinStoreClass.touch()
 	_game_state.scenario_time_remaining_sec = float(payload.get("timeRemainingSec", 0.0))
@@ -3543,6 +3605,7 @@ func _on_opponent_reconnected(side_name: String) -> void:
 
 
 func _on_reconnect_started() -> void:
+	_clear_pause_server_status()
 	if _command_bar != null:
 		_command_bar.append_chat_system("CONNECTION LOST: Attempting to reconnect...")
 		_command_bar.show_status("Connection lost — reconnecting...")

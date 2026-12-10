@@ -67,6 +67,11 @@ import {
 } from "./types";
 import { ReplayRecorder, type ReplayData } from "./replay_recorder";
 
+// Set SERVER_BUILD_ID to a public release label or short commit SHA at deploy time.
+const configuredBuildId = process.env.SERVER_BUILD_ID?.trim() ?? "";
+const serverBuild = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(configuredBuildId)
+  ? configuredBuildId : undefined;
+
 export type MatchPhase = "created" | "running" | "paused" | "ended";
 
 // -- Prestige Points constants (Phase 13) --
@@ -772,6 +777,7 @@ export class LocalMatch {
         this.broadcast({
           type: "scenario_time",
           matchId: this.matchId,
+          serverBuild,
           simMsec: this.clock.getTicksMsec(),
           timeRemainingSec: this.gameState.scenario.timeRemainingSec,
           deployTimeRemainingSec: this.deploymentRemainingSec,
@@ -832,6 +838,7 @@ export class LocalMatch {
         this.broadcast({
           type: "scenario_time",
           matchId: this.matchId,
+          serverBuild,
           simMsec: this.clock.getTicksMsec(),
           timeRemainingSec: this.gameState.scenario.timeRemainingSec,
           usaKillPoints: this.gameState.scenario.killPoints[1] ?? 0,
