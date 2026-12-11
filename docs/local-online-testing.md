@@ -41,3 +41,13 @@ reopening the game starts a new guest identity; there is no saved rejoin.
 Guest identities and guest rooms are in memory, so use a single server
 instance for this beta (a restart clears both). Do not enable the separate
 developer guest flag for public guest play.
+
+## Compare against the previous offline modes
+
+The standard player menu shows the server-backed modes and Tutorial. The old
+offline Single Player, Survival and quick-start code stays in the project for
+developer comparisons. To reveal the legacy buttons, use the Godot editor build
+with the user argument `--legacy-offline` (for example,
+`godot --path . -- --legacy-offline`). Developer quick starts still follow the
+developer menu's visibility rules. The regular Windows and Web exports ignore
+this switch.

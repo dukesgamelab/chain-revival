@@ -1,5 +1,5 @@
 extends Control
-## Startup screen: Single Player / Multiplayer (+ optional Dev tools).
+## Startup screen: online modes, tutorial, and optional developer tools.
 
 const MAIN_SCENE := "res://scenes/main.tscn"
 const AUTH_SCREEN_SCENE := "res://scenes/auth_screen.tscn"
@@ -33,7 +33,7 @@ var _update_progress_label: Label
 
 
 var _sign_in_label: Label
-var _online_solo_buttons: HBoxContainer
+var _online_solo_buttons: VBoxContainer
 var _solo_buttons: Array[Button] = []
 var _guest_button: Button
 
@@ -55,6 +55,8 @@ func _ready() -> void:
 	_add_sign_in_button()
 	if BuildConfig.is_survival_playtest():
 		_apply_survival_playtest_menu()
+	else:
+		_apply_legacy_menu_visibility()
 	_add_auth_ui()
 	_add_online_solo_buttons()
 	_add_guest_button()
@@ -76,6 +78,18 @@ func _ready() -> void:
 		_check_for_updates()
 
 
+## Keep the offline simulation available for editor comparisons without
+## advertising it in the Windows or browser player menus.
+static func _legacy_offline_enabled() -> bool:
+	return OS.has_feature("editor") and OS.get_cmdline_user_args().has("--legacy-offline")
+
+
+func _apply_legacy_menu_visibility() -> void:
+	var enabled := _legacy_offline_enabled()
+	for button in [_single_player_button, _survival_mode_button, _offline_quick_button, _offline_quick_ai_button]:
+		button.visible = enabled
+
+
 func _layout_touch_menu() -> void:
 	var menu: VBoxContainer = $Center/Panel/Margin/VBox
 	var margin: MarginContainer = $Center/Panel/Margin
@@ -95,7 +109,7 @@ func _layout_touch_menu() -> void:
 	if _online_solo_buttons != null:
 		buttons.append_array(_online_solo_buttons.get_children())
 	for child in menu.get_children():
-		if child is Button and not buttons.has(child):
+		if child is Button and child.visible and not buttons.has(child):
 			buttons.append(child)
 	for entry in buttons:
 		var button := entry as Button
@@ -118,10 +132,10 @@ func _add_online_solo_buttons() -> void:
 	if BuildConfig.is_survival_playtest():
 		return
 	var vbox := _survival_mode_button.get_parent()
-	_online_solo_buttons = HBoxContainer.new()
-	_online_solo_buttons.add_theme_constant_override("separation", 8)
+	_online_solo_buttons = VBoxContainer.new()
+	_online_solo_buttons.add_theme_constant_override("separation", 10)
 	vbox.add_child(_online_solo_buttons)
-	vbox.move_child(_online_solo_buttons, _survival_mode_button.get_index() + 1)
+	vbox.move_child(_online_solo_buttons, _single_player_button.get_index())
 	_add_online_solo_button(
 		"Survival - Online (Preview)", "survival",
 		"One wave on the server. No difficulty picker or recurring waves yet.",
@@ -133,9 +147,9 @@ func _add_online_solo_button(label_text: String, solo_mode: String, tooltip := "
 	var button := Button.new()
 	button.text = label_text
 	button.tooltip_text = tooltip
-	button.custom_minimum_size.y = 44
+	button.custom_minimum_size = Vector2(400, 44)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.add_theme_font_size_override("font_size", 17)
+	button.add_theme_font_size_override("font_size", 20)
 	button.pressed.connect(_on_online_solo_pressed.bind(solo_mode))
 	_online_solo_buttons.add_child(button)
 	_solo_buttons.append(button)
@@ -288,7 +302,7 @@ func _finish_guest_room_wait(error: String) -> void:
 
 func _on_online_solo_pressed(solo_mode: String, as_guest := false) -> void:
 	if not as_guest and not SupabaseAuth.is_signed_in and not DevGuestScript.is_enabled():
-		get_tree().change_scene_to_file(AUTH_SCREEN_SCENE)
+		_show_solo_access_options(solo_mode)
 		return
 	_set_buttons_enabled(false)
 	GameModeManager.set_mode(GameMode.LOCAL_MULTIPLAYER)
@@ -300,6 +314,30 @@ func _on_online_solo_pressed(solo_mode: String, as_guest := false) -> void:
 	GameModeManager.set_mode(GameMode.OFFLINE_DEV)
 	_set_buttons_enabled(true)
 	_show_online_error(error)
+
+
+func _show_solo_access_options(solo_mode: String) -> void:
+	var dialog := AcceptDialog.new()
+	dialog.title = "Survival - Online (Preview)" if solo_mode == "survival" else "1v1 vs AI - Online"
+	dialog.dialog_text = "Sign in with your account or play this match as a guest."
+	dialog.get_ok_button().text = "Cancel"
+	_style_touch_dialog(dialog, [
+		dialog.add_button("Play as Guest", true, "guest"),
+		dialog.add_button("Sign In", true, "sign_in"),
+	])
+	CocUiTheme.apply_to(dialog)
+	add_child(dialog)
+	dialog.custom_action.connect(func(action: String):
+		dialog.hide()
+		dialog.queue_free()
+		if action == "guest":
+			_on_online_solo_pressed(solo_mode, true)
+		elif action == "sign_in":
+			get_tree().call_deferred("change_scene_to_file", AUTH_SCREEN_SCENE)
+	)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered()
 
 
 func _show_online_error(error: String) -> void:
@@ -489,7 +527,7 @@ func _apply_survival_playtest_menu() -> void:
 
 
 func _on_single_player_pressed() -> void:
-	if BuildConfig.is_survival_playtest():
+	if BuildConfig.is_survival_playtest() or not _legacy_offline_enabled():
 		return
 	_open_match_setup(MatchConfigClass.GameModeKind.SINGLE_PLAYER)
 
@@ -528,7 +566,7 @@ func _open_match_setup(game_mode_kind: int) -> void:
 
 
 func _on_offline_quick_pressed() -> void:
-	if BuildConfig.is_survival_playtest():
+	if BuildConfig.is_survival_playtest() or not _legacy_offline_enabled():
 		return
 	## Dev hotseat: Farm Fight 1v1, both sides human, no AI.
 	PlayerSides.clear()
@@ -538,7 +576,7 @@ func _on_offline_quick_pressed() -> void:
 
 
 func _on_offline_quick_ai_pressed() -> void:
-	if BuildConfig.is_survival_playtest():
+	if BuildConfig.is_survival_playtest() or not _legacy_offline_enabled():
 		return
 	## Dev: same one-click start as above, but Germany is AI — the hotseat version has no
 	## AI on either side, so use this one when testing commander behaviour.
@@ -549,6 +587,8 @@ func _on_offline_quick_ai_pressed() -> void:
 
 
 func _on_survival_mode_pressed() -> void:
+	if not BuildConfig.is_survival_playtest() and not _legacy_offline_enabled():
+		return
 	## Survival: US human vs recurring GE AI waves on ff_farm_survival.
 	PlayerSides.clear()
 	GameModeManager.set_mode(GameMode.OFFLINE_DEV)
@@ -617,21 +657,14 @@ func _how_to_play_paper_style() -> StyleBoxFlat:
 
 
 func _fill_how_to_play_page(page: VBoxContainer) -> void:
-	_howto_heading(page, "Survival - Online (Preview)")
-	_howto_body(page, "Play one private wave on the server. Difficulty selection and recurring waves are only in offline Survival for now.")
-
-	_howto_heading(page, "Survival (Offline)")
-	_howto_body(
-		page,
-		"You command a U.S. fireteam on the farm. German squads keep arriving. Hold the field as long as you can.",
-	)
-	_howto_body(
-		page,
-		"After you start, pick a difficulty. That only changes how often a new enemy fireteam deploys:",
-	)
-	_howto_row(page, "Normal", "New squad every 60 seconds")
-	_howto_row(page, "Hard", "New squad every 30 seconds")
-	_howto_row(page, "A-town", "New squad every 15 seconds")
+	if BuildConfig.is_survival_playtest():
+		_howto_heading(page, "Survival Playtest")
+		_howto_body(page, "Hold the farm against enemy waves. The difficulty sets how often a new fireteam deploys.")
+	else:
+		_howto_heading(page, "Survival - Online (Preview)")
+		_howto_body(page, "Hold Farm Fight against one enemy wave in a private match on the server.")
+		_howto_heading(page, "1v1 vs AI - Online")
+		_howto_body(page, "Play a private match against the computer. Both online solo modes support guest play when enabled.")
 
 	_howto_heading(page, "Camera")
 	_howto_row(page, "WASD / arrows", "Pan the map")
