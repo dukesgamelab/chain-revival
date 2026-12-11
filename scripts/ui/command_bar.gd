@@ -150,11 +150,9 @@ func _setup_dev_tools() -> void:
 	## Test-only strip (Save / Map Save / …) — top-left, not part of the OG toolbar.
 	var score := %ScoreHud as Control
 	if score != null:
-		score.mouse_filter = Control.MOUSE_FILTER_STOP
 		score.add_theme_stylebox_override("panel", CocUiTheme.panel_style())
 	var survival := %SurvivalHud as Control
 	if survival != null:
-		survival.mouse_filter = Control.MOUSE_FILTER_STOP
 		survival.add_theme_stylebox_override("panel", CocUiTheme.panel_style())
 	var dev := %DevTools as Control
 	if dev == null:
