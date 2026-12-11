@@ -271,7 +271,7 @@ func ensure_death_sprite_family() -> void:
 
 
 func apply_stun(duration_sec: float = 4.0) -> void:
-	stunned_until_msec = SimulationClock.get_ticks_msec() + int(duration_sec * 1000.0)
+	stunned_until_msec = maxi(stunned_until_msec, SimulationClock.get_ticks_msec() + int(duration_sec * 1000.0))
 	clear_path()
 	end_sustained_fire()
 	reset_fire_prep()
@@ -279,7 +279,7 @@ func apply_stun(duration_sec: float = 4.0) -> void:
 
 func apply_grenade_stun(duration_sec: float = 6.0, preserve_pending_grenade: bool = false) -> void:
 	## Path State = Stop, UMoveMode = crawl, Blocking via occupancy, no fire/orders until expiry.
-	stunned_until_msec = SimulationClock.get_ticks_msec() + int(maxf(duration_sec, 0.0) * 1000.0)
+	stunned_until_msec = maxi(stunned_until_msec, SimulationClock.get_ticks_msec() + int(maxf(duration_sec, 0.0) * 1000.0))
 	position_state = PositionStateClass.DOWN
 	movement_mode = MovementModeClass.CRAWL
 	clear_pending_position()

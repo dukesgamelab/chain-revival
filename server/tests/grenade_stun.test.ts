@@ -71,3 +71,22 @@ test("stunning a thrower does not cancel an already accepted grenade", () => {
   state.clock.advanceMsec(result.grenadeExplodeAtMsec! + 1);
   assert.equal(processGrenadeExplosions(state).explosions[0]?.thrower, soldier);
 });
+
+test("an overlapping blast cannot shorten the server's pending stun", () => {
+  const state = new LocalMatch("ff_farm", { startDriver: false }).gameState;
+  const soldier = state.getSoldier(1, 1)!;
+  const enemy = state.getSoldier(2, 1)!;
+  state.rng.forceChance = false;
+  const center = soldier.gridPosition;
+  const first = resolveGrenade(state, enemy, center).stunned.find(entry => entry.teamId === 1 && entry.soldierId === 1)!;
+  assert.equal(first.stunnedUntilMsec, 6000);
+  state.clock.advanceMsec(100);
+  // A fresh secondary stun would end before this previously active one.
+  soldier.stunnedUntilMsec = 8000;
+  const second = resolveGrenade(state, enemy, center).stunned.find(entry => entry.teamId === 1 && entry.soldierId === 1)!;
+  assert.equal(second.stunnedUntilMsec, 8000);
+  assert.equal(second.durationSec, 7.9);
+  state.clock.advanceMsec(2400);
+  const third = resolveGrenade(state, enemy, center).stunned.find(entry => entry.teamId === 1 && entry.soldierId === 1)!;
+  assert.equal(third.stunnedUntilMsec, 8500);
+});

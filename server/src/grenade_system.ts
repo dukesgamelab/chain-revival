@@ -251,8 +251,9 @@ export function resolveGrenade(
     }
 
     // Survivor: apply stun
-    const stunSec = stunDurationAtDistance(distance);
-    applyGrenadeStun(soldier, stunSec, state.clock.getTicksMsec());
+    const nowMsec = state.clock.getTicksMsec();
+    applyGrenadeStun(soldier, stunDurationAtDistance(distance), nowMsec);
+    const stunSec = (soldier.stunnedUntilMsec - nowMsec) / 1000;
     stunned.push({ teamId: soldier.teamId, soldierId: soldier.soldierId, durationSec: stunSec, stunnedUntilMsec: soldier.stunnedUntilMsec });
     const stunMsg = isFriendly
       ? `${teamDisplayName(soldier.teamId)} Soldier ${soldier.soldierId} stunned by FRIENDLY grenade! (${stunSec.toFixed(1)}s)`
@@ -342,7 +343,7 @@ function grenadeWouldHitFriendly(
 }
 
 function applyGrenadeStun(soldier: SoldierState, durationSec: number, nowMsec: number): void {
-  soldier.stunnedUntilMsec = nowMsec + Math.max(durationSec, 0) * 1000;
+  soldier.stunnedUntilMsec = Math.max(soldier.stunnedUntilMsec, nowMsec + Math.max(durationSec, 0) * 1000);
   soldier.positionState = POSITION_DOWN;
   soldier.movementMode = MOVEMENT_CRAWL;
   soldier.clearPendingPosition();

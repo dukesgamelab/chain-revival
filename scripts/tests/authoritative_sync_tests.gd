@@ -26,6 +26,7 @@ func _ready() -> void:
 	_test_authoritative_grenade_inventory()
 	_test_authoritative_stun_recovery()
 	_test_stunned_thrower_retains_grenade()
+	_test_overlapping_stuns_preserve_later_expiry()
 	print("")
 	print("Authoritative sync tests: %d passed, %d failed" % [_passed, _failed])
 	get_tree().quit(1 if _failed > 0 else 0)
@@ -290,3 +291,16 @@ func _test_stunned_thrower_retains_grenade() -> void:
 	})
 	_assert("stun preserves another thrower's accepted grenade", soldier.is_stunned()
 		and soldier.grenade_explode_at_msec == 1900 and soldier.pending_grenade_target == Vector2i(2, 3))
+
+
+func _test_overlapping_stuns_preserve_later_expiry() -> void:
+	var game_state := _make_game_state()
+	var soldier: SoldierState = game_state.get_soldier(Team.USA, 1)
+	SimulationClock.reset(50)
+	soldier.apply_grenade_stun(6.0)
+	SimulationClock.reset(150)
+	soldier.apply_grenade_stun(5.0)
+	_assert("shorter overlapping stun does not shorten recovery", soldier.stunned_until_msec == 6050)
+	SimulationClock.reset(2000)
+	soldier.apply_grenade_stun(5.0)
+	_assert("later stun extends recovery", soldier.stunned_until_msec == 7000)
