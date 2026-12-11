@@ -6,6 +6,7 @@ import { Home } from './pages/Home'
 import { History } from './pages/History'
 import { Contribute } from './pages/Contribute'
 import { HowToPlay } from './pages/HowToPlay'
+import { Media } from './pages/Media'
 import { JoinLobby, LiveGames } from './pages/LiveGames'
 import { Login } from './pages/Login'
 import { Leaderboard } from './pages/Leaderboard'
@@ -42,6 +43,7 @@ function AppRoutes() {
         <Route path="history" element={<History />} />
         <Route path="contribute" element={<Contribute />} />
         <Route path="how-to-play" element={<HowToPlay />} />
+        <Route path="media" element={<Media />} />
         <Route path="live-games" element={<LiveGames />} />
         <Route path="join/:lobbyId" element={<JoinLobby />} />
         <Route path="news" element={<Announcements />} />

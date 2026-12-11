@@ -55,6 +55,7 @@ export function HowToPlay() {
           <GameplayScreenshot {...screenshots[1]} />
           <GameplayScreenshot {...screenshots[2]} />
         </div>
+        <p><Link className="underline underline-offset-4 hover:text-cream" to="/media">See more screenshots and videos</Link>.</p>
       </GuideSection>
       <div className="flex flex-wrap gap-3">
         <Link className="btn-signal" to="/download">Download the beta</Link>

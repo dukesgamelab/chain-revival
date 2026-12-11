@@ -57,6 +57,7 @@ export function Footer() {
           <Link to="/history" className="hover:underline underline-offset-4">History of Chain of Command</Link>
           <Link to="/contribute" className="hover:underline underline-offset-4">Help Create the Fight</Link>
           <Link to="/how-to-play" className="hover:underline underline-offset-4">How to Play</Link>
+          <Link to="/media" className="hover:underline underline-offset-4">Media</Link>
           <Link to="/privacy" className="hover:underline underline-offset-4">Privacy Policy</Link>
           <Link to="/terms" className="hover:underline underline-offset-4">Terms of Service</Link>
           {user ? (
