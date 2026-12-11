@@ -1824,7 +1824,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not mouse_event.pressed:
 		return
 
-	var target_cell := IsometricGrid.world_to_cell_at_point(_get_world_mouse_local())
+	var clicked_cell := IsometricGrid.world_to_cell_at_point(_get_world_mouse_local())
+	var target_cell := clicked_cell
 	if _map_data != null:
 		target_cell = _map_data.clamp_to_bounds(target_cell)
 
@@ -1893,9 +1894,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not _move_targeting:
 		return
 
+	if _map_data != null and not _map_data.is_in_bounds(clicked_cell):
+		_command_bar.show_status("Choose a destination inside the map.")
+		get_viewport().set_input_as_handled()
+		return
+
 	var move_cmd := MoveCommand.new()
 	move_cmd.team_id = _session.active_team_id
-	move_cmd.target_cell = target_cell
+	move_cmd.target_cell = clicked_cell
 	move_cmd.movement_mode = _active_movement_mode
 	if _squad_move_targeting:
 		move_cmd.scope = MoveCommand.Scope.SQUAD
