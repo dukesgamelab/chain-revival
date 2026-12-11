@@ -16,6 +16,7 @@ import {
   type MatchOptions,
 } from "./match";
 import { getUserId } from "./supabase_auth";
+import { guestSessions, GUEST_PLAY_ENABLED } from "./guest_sessions";
 import { SoloSession } from "./solo_session";
 import {
   type ClientRecord,
@@ -965,7 +966,7 @@ httpServer.listen(PORT, HOST, () => {
   finishAllLobbies().catch(err => console.error("[Startup] Lobby cleanup failed:", err));
 });
 
-wss.on("connection", (ws: WebSocket) => {
+wss.on("connection", (ws: WebSocket, request) => {
   const clientId = randomUUID();
   let soloSession: SoloSession | null = null;
   let humanRegistered = false;
@@ -983,9 +984,22 @@ wss.on("connection", (ws: WebSocket) => {
       soloSession.handle(message);
       return;
     }
+    if (message.type === "guest_session") {
+      const guest = guestSessions.issue(request.socket.remoteAddress ?? "unknown");
+      if (guest) sendJson(ws, { type: "guest_session", name: guest.name, token: guest.token });
+      else sendJson(ws, { type: "guest_rejected", reason: GUEST_PLAY_ENABLED
+        ? "Guest sign-in is busy. Try again later." : "Guest play is not enabled on this server." });
+      ws.close(1000, "Guest session request complete");
+      return;
+    }
     if (message.type === "hello" && "soloMode" in message) {
       soloSession = new SoloSession(ws, clientId);
       void soloSession.start(message);
+      return;
+    }
+    if ("guestToken" in message) {
+      sendJson(ws, { type: "guest_rejected", reason: "Guest sessions cannot enter ranked multiplayer." });
+      ws.close(1008, "Guest session not permitted here");
       return;
     }
     if (message.type !== "ping") {
