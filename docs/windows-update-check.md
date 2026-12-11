@@ -21,7 +21,9 @@ If no offer is displayed, inspect
 It distinguishes a skipped check, a feed error, a rejected asset, an equal
 version, and a detected upgrade. If downloading succeeds but restart fails,
 inspect `update.log` in the same directory for the file-swap/relaunch result.
-Record the old and new version and relevant log lines. The historical
+For the first Beta, use `v0.22.13` → `v0.22.14-beta`. Advance the
+patch number: `0.22.13-beta` would compare older than the already-published
+`0.22.13`. Record the old and new version and relevant log lines. The historical
 `v0.22.12-alpha` → `v0.22.13` hop is useful if a test feed still advertises
 that exact target; `0.22.13` compares newer regardless of the omitted suffix.
 

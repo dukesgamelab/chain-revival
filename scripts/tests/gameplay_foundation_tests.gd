@@ -2787,6 +2787,14 @@ func _test_update_version_order() -> void:
 	_assert("quoted settings text still compares", updater.is_newer("0.22.9-alpha", "\"0.22.9-alpha.2\""))
 	_assert("0.22.13 upgrades 0.22.12-alpha", updater.is_newer("0.22.12-alpha", "0.22.13"))
 	_assert("a restarted 0.22.13 does not update again", not updater.is_newer("0.22.13", "v0.22.13"))
+	_assert("the first beta upgrades the last alpha", updater.is_newer("0.22.12-alpha", "0.22.14-beta"))
+	_assert("the first beta upgrades the published bare version", updater.is_newer("0.22.13", "0.22.14-beta"))
+	_assert("a beta suffix alone cannot replace a published bare version", not updater.is_newer("0.22.13", "0.22.13-beta"))
+	_assert("a restarted beta is not offered the same update", not updater.is_newer("0.22.14-beta", "v0.22.14-beta"))
+	_assert(
+		"a beta release zip is an allowed download",
+		updater.download_allowed("https://github.com/dukesgamelab/chain-revival/releases/download/v0.22.14-beta/ChainRevival-0.22.14-beta.zip"),
+	)
 	var probe: Node = updater.new()
 	_assert("editor and headless runs do not replace themselves", not probe.updates_allowed())
 	probe.free()

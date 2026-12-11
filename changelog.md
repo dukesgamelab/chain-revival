@@ -1,6 +1,6 @@
 # Chain Revival - Changelog
 
-## Unreleased on develop (since v0.22.9-alpha)
+## Unreleased: v0.22.14-beta
 
 Copy this into website patch notes when cutting the next release build. Remove items as they ship.
 
@@ -9,8 +9,6 @@ Copy this into website patch notes when cutting the next release build. Remove i
 ---
 
 ## Version History
-
-**Current version:** v0.22.9-alpha
 
 ### v0.22.9-alpha
 
@@ -334,9 +332,9 @@ All migrations in `server/sql/`, numbered 001-033. All have been run in Supabase
 
 ## Version Roadmap
 
-**Current version:** v0.22.9-alpha
+**Next release candidate:** v0.22.14-beta
 
-**Path to v1.0.0-alpha** - Core gameplay and progression must feel complete and stable. After phase 51, do a bug fix pass based on tester feedback, then cut v1.0.0-alpha.
+**Path to v1.0.0** - Core gameplay and progression must feel complete and stable. Run a bug fix pass based on tester feedback before the first stable release.
 
 | Phase | Name | Scope | Priority |
 |-------|------|-------|----------|
@@ -349,12 +347,12 @@ All migrations in `server/sql/`, numbered 001-033. All have been run in Supabase
 | 50 | PP balance & career rewards | PP lost on killed-by-rank, Medal of Courage payouts | v1 required |
 | 51 | Regiment officer promotions | CO promotes members to officer ranks, promotion slots by member count | v1 required |
 | -- | Bug fix pass | Tester feedback, stability, polish | v1 required |
-| -- | v1.0.0-alpha release | Build, tag, deploy | - |
+| -- | v1.0.0 stable release | Build, tag, deploy | - |
 | 52 | Community forum | Torn-style threaded forum - categories, thread lists, replies, admin pins | Post-v1 |
 | 53 | Newsletter & notifications | Resend email sending, double opt-in, announcement push to client | Post-v1 |
 | 54 | Replay polish | Movement animation, "View Match" button, OG meta tags | Post-v1 |
 
-**Versioning:** Bump patch (0.22.8, 0.22.9) for bug fixes, minor (0.23, 0.24) for each phase. Jump to 1.0.0-alpha after the bug fix pass following phase 51.
+**Versioning:** Advance the patch or minor version for each new build and keep the `-beta` suffix during beta. Drop the suffix for the first stable release.
 
 ---
 

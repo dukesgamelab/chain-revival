@@ -29,3 +29,13 @@ test('legacy exact-tag lookup requires the matching released asset', () => {
   assert.equal(formatReleaseDate(date), 'Nov 29, 2026')
   assert.equal(formatReleaseDate(null), '—')
 })
+
+test('resolves the beta release tag and metadata without borrowing an older release date', () => {
+  const version = '0.22.14-beta'
+  const betaTag = `v${version}`
+  const betaUrl = `https://github.com/dukesgamelab/chain-revival/releases/download/${betaTag}/ChainRevival-${version}.zip`
+  assert.deepEqual(getTaggedAsset(betaUrl), { tag: betaTag })
+  assert.equal(matchingPublishedAt({ version: stamp, downloadUrl: url, publishedAt: date }, betaUrl, version), null)
+  const release = { tag_name: betaTag, draft: false, prerelease: true, published_at: date, assets: [{ browser_download_url: betaUrl }] }
+  assert.equal(matchGitHubReleaseDate(release, betaTag, betaUrl), date)
+})
