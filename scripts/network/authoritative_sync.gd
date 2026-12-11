@@ -227,7 +227,7 @@ static func apply_grenade_explode(game_state: GameStateClass, payload: Dictionar
 		var duration_sec := float(raw.get("durationSec", raw.get("duration_sec", 6.0)))
 		var soldier: SoldierState = game_state.get_soldier(team_id, soldier_id)
 		if soldier != null and not soldier.is_dead:
-			soldier.apply_grenade_stun(duration_sec)
+			soldier.apply_grenade_stun(duration_sec, true)
 			if raw.has("stunnedUntilMsec"):
 				soldier.stunned_until_msec = int(raw.stunnedUntilMsec)
 

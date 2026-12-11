@@ -25,6 +25,7 @@ func _ready() -> void:
 	_test_fire_control_and_target_both_replicas()
 	_test_authoritative_grenade_inventory()
 	_test_authoritative_stun_recovery()
+	_test_stunned_thrower_retains_grenade()
 	print("")
 	print("Authoritative sync tests: %d passed, %d failed" % [_passed, _failed])
 	get_tree().quit(1 if _failed > 0 else 0)
@@ -276,3 +277,16 @@ func _test_authoritative_stun_recovery() -> void:
 		not soldier.is_stunned() and not soldier.stand_on_stun_recovery
 		and soldier.movement_mode == MovementModeClass.RUN
 		and result.refresh_views and result.stance_transition_orders.size() == 1)
+
+
+func _test_stunned_thrower_retains_grenade() -> void:
+	var game_state := _make_game_state()
+	var soldier: SoldierState = game_state.get_soldier(Team.USA, 1)
+	soldier.grenade_explode_at_msec = 1900
+	soldier.pending_grenade_target = Vector2i(2, 3)
+	AuthoritativeSyncClass.apply_grenade_explode(game_state, {
+		"simMsec": 350, "throwerTeamId": Team.GERMANY, "throwerId": 1,
+		"stunned": [{"teamId": Team.USA, "soldierId": 1, "durationSec": 5.0}],
+	})
+	_assert("stun preserves another thrower's accepted grenade", soldier.is_stunned()
+		and soldier.grenade_explode_at_msec == 1900 and soldier.pending_grenade_target == Vector2i(2, 3))

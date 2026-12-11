@@ -9,7 +9,7 @@ test("grenade stun is at least 5s anywhere in the blast", () => {
   assert.equal(stunDurationAtDistance(2), 5.0);
 });
 
-import { executeGrenade, processGrenadeExplosions } from "../src/grenade_system";
+import { executeGrenade, processGrenadeExplosions, resolveGrenade } from "../src/grenade_system";
 import { LocalMatch } from "../src/match";
 
 test("accepted throws report the remaining grenade count and pending fuse", () => {
@@ -53,4 +53,21 @@ test("authoritative stun expiry sends recovery once without a subsequent order",
     [{ teamId: 1, soldierId: 1, positionState: 0, movementMode: 0 }],
   ]);
   assert.equal(soldier.toSnapshot().stunnedUntilMsec, 0);
+});
+
+test("stunning a thrower does not cancel an already accepted grenade", () => {
+  const match = new LocalMatch("ff_farm", { startDriver: false });
+  const state = match.gameState;
+  const soldier = state.getSoldier(1, 1)!;
+  const enemy = state.getSoldier(2, 1)!;
+  state.rng.forceChance = false;
+  const intent = { type: "grenade_command" as const, requestId: "throw-1", teamId: 1, soldierId: 1, targetCell: soldier.gridPosition };
+  const result = executeGrenade(state, intent, 1);
+  assert.equal(result.success, true);
+  const blast = resolveGrenade(state, enemy, soldier.gridPosition);
+  assert.ok(blast.stunned.some(entry => entry.teamId === 1 && entry.soldierId === 1));
+  assert.equal(soldier.grenadeExplodeAtMsec, result.grenadeExplodeAtMsec);
+  assert.equal(executeGrenade(state, { ...intent, requestId: "while-stunned" }, 1).success, false);
+  state.clock.advanceMsec(result.grenadeExplodeAtMsec! + 1);
+  assert.equal(processGrenadeExplosions(state).explosions[0]?.thrower, soldier);
 });

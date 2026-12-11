@@ -350,7 +350,7 @@ function applyGrenadeStun(soldier: SoldierState, durationSec: number, nowMsec: n
   soldier.clearPath();
   soldier.endSustainedFire();
   soldier.resetFirePrep();
-  soldier.clearPendingGrenade();
+  // The fuse belongs to the accepted throw, not the thrower's current orders.
 }
 
 function teamDisplayName(teamId: number): string {
