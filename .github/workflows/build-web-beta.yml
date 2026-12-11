@@ -22,6 +22,8 @@ jobs:
       - name: Export desktop browser beta
         run: |
           sh tools/export_web_beta.sh
+      - name: Verify touch gestures and order confirmation
+        run: godot --headless --path . --script scripts/tests/touch_gestures_smoke.gd
       - uses: actions/upload-artifact@v4
         with:
           name: chain-revival-web-beta

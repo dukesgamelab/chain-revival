@@ -111,7 +111,6 @@ func _style_touch_dialog(dialog: AcceptDialog, buttons: Array[Button] = []) -> v
 	if not TouchBrowser.is_active():
 		return
 	for button in buttons + [dialog.get_ok_button()]:
-		button.custom_minimum_size = Vector2(106, 62)
 		button.add_theme_font_size_override("font_size", 24)
 
 

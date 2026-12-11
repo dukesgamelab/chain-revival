@@ -237,7 +237,7 @@ func _refresh_touch_actions() -> void:
 	var can_fire := can_act and (state == null or not CombatSystem.is_stress_panicked(state.stress))
 	var mask: Dictionary = _touch_masks.get(id, {})
 	touch_orders.update_actions({
-		"run": can_act and (mask.is_empty() and not _touch_masks.has(id) or mask.get("run_to", false)),
+		"run": can_act and (not _touch_masks.has(id) or mask.get("run_to", false)),
 		"crawl": can_act and (not _touch_masks.has(id) or mask.get("crawl_to", false)),
 		"fire": can_fire and (not _touch_masks.has(id) or mask.get("fire_at", false)),
 		"face": can_act and (not _touch_masks.has(id) or mask.get("face", false)),

@@ -36,6 +36,7 @@ const BUTTON_GAP := 1
 
 static var _cached_theme: Theme
 static var _web_dialog_theme: Theme
+static var _touch_dialog_theme: Theme
 static var _font: Font
 static var _blank_tex_normal: Texture2D
 static var _blank_tex_pressed: Texture2D
@@ -140,6 +141,13 @@ static func _get_web_dialog_theme() -> Theme:
 		_web_dialog_theme.set_color("font_color", "LineEdit", TEXT_WHITE)
 		_web_dialog_theme.set_color("font_uneditable_color", "LineEdit", TEXT_WHITE)
 		_web_dialog_theme.set_color("font_placeholder_color", "LineEdit", Color("cccccc"))
+	if TouchBrowser.is_active():
+		if _touch_dialog_theme == null:
+			_touch_dialog_theme = _web_dialog_theme.duplicate() as Theme
+			_touch_dialog_theme.set_constant("buttons_min_width", "AcceptDialog", 106)
+			_touch_dialog_theme.set_constant("buttons_min_height", "AcceptDialog", 69)
+			_touch_dialog_theme.set_font_size("font_size", "Button", 23)
+		return _touch_dialog_theme
 	return _web_dialog_theme
 
 

@@ -1912,7 +1912,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _touch_targeting() -> bool:
-	return _move_targeting or _fire_at_mode or _face_mode or _grenade_mode
+	return _game_state != null and not _game_state.scenario_ended and (
+		not GameModeManager.is_local_multiplayer() or NetworkClient.is_connected_to_server()
+	) and (_move_targeting or _fire_at_mode or _face_mode or _grenade_mode)
 
 
 func _clear_touch_preview() -> void:
@@ -3716,6 +3718,8 @@ func _on_network_vp_update(payload: Dictionary) -> void:
 
 
 func _on_network_match_ended(payload: Dictionary) -> void:
+	if _touch_controls:
+		_command_bar.cancel_touch_order()
 	_stop_reconnect_countdown()
 	RejoinStoreClass.clear()
 	if _game_state == null:
@@ -3789,6 +3793,8 @@ func _on_guest_match_resumed(snapshot: Dictionary) -> void:
 
 
 func _on_reconnect_started() -> void:
+	if _touch_controls:
+		_command_bar.cancel_touch_order()
 	_clear_pause_server_status()
 	if _command_bar != null:
 		_command_bar.append_chat_system("CONNECTION LOST: Attempting to reconnect...")

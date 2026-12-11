@@ -4,7 +4,7 @@ One Godot project exports both **Web Desktop** and **Windows Desktop**. Both
 use the existing authoritative Node server and player accounts. The browser
 opens the game at `/game/`; the normal website entry is `/play`. The client
 uses the origin that served the game, with HTTPS/WSS outside localhost. Don't
-serve the game bundle from a separate host. Touch controls are not in this beta.
+serve the game bundle from a separate host. Touch controls are available in the same browser export.
 
 ## Try locally
 
@@ -35,3 +35,31 @@ on the server only when the bundle is present and ready. Guest access is an
 independent `ALLOW_GUEST_PLAY` toggle; this beta's guest sessions and rooms
 require a single server process. Keep both build exports on the same release
 revision. Windows build and updater workflows are unchanged.
+
+## Phone and tablet controls
+
+Use the **same** Web Desktop export and `/play` page. A touchscreen-first
+browser gets larger controls; you don't have to build or install another app.
+On phones, rotate to landscape. A drag pans, and two fingers pinch to zoom.
+Select **All** or a soldier, tap **Run**, **Crawl**, **Fire at**, **Face** or
+**Grenade**, then tap the map. The outlined tile and coordinates are a preview:
+tap **Apply** to send the order, or **Cancel** to back out. Stance and fire mode
+still change immediately. The **Menu** button gives access to loadouts, team
+commands and the classic toolbar/chat.
+
+### Phone playtest
+
+Run this against a local or private HTTPS beta, not the production match database.
+Do a complete pass on an iPhone in Safari and an Android phone in Chrome:
+1. Start in portrait, rotate, and check that the canvas and buttons clear the
+   notch and browser bars. Try a guest solo match without typing anything.
+2. Arm a squad move and drag across the map, then pinch: neither sends a move.
+   Tap a tile to preview, then apply; repeat with a single soldier and cancel.
+3. Host and join guest multiplayer across two devices, using the invite field
+   and the phone keyboard. Switch away briefly and verify the original seat
+   resumes when the guest reconnect window permits it.
+4. Check sign-in, sound after the first tap, and the desktop keyboard/mouse
+   path after mobile changes. Emulation is not a substitute for this pass.
+
+Gesture and toolbar regression tests:
+`godot --headless --path . --script scripts/tests/touch_gestures_smoke.gd`.

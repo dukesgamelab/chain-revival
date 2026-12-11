@@ -39,8 +39,8 @@ func _ready() -> void:
 		button.toggle_mode = true
 		_scope_buttons.append(button)
 	_button(scope_row, "Center", utility_chosen.emit.bind("center"), 64.0)
-	_button(scope_row, "↶", utility_chosen.emit.bind("rotate_left"), 64.0)
-	_button(scope_row, "↷", utility_chosen.emit.bind("rotate_right"), 64.0)
+	_button(scope_row, "Left", utility_chosen.emit.bind("rotate_left"), 64.0)
+	_button(scope_row, "Right", utility_chosen.emit.bind("rotate_right"), 64.0)
 	_button(scope_row, "Menu", utility_chosen.emit.bind("menu"), 64.0)
 
 	var action_row := _make_row(rows)
