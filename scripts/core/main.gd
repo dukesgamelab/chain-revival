@@ -2667,10 +2667,12 @@ func _should_update_hit_columns() -> bool:
 
 
 func _hit_pct_for_command_row(soldier_state: SoldierState) -> float:
-	## Presentation-only read of CombatSystem; does not mutate state.
+	## Pre-lethality hit hint, not the chance of a kill across the burst.
 	if not _should_show_hit_pct(soldier_state):
 		return -1.0
-	return CombatSystem.hit_pct_vs_faced_enemy(_game_state, soldier_state)
+	return CombatSystem.hit_pct_vs_faced_enemy(
+		_game_state, soldier_state, GameModeManager.is_local_multiplayer(),
+	)
 
 
 func _should_show_hit_pct(soldier_state: SoldierState) -> bool:

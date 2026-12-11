@@ -1939,6 +1939,18 @@ func _test_cover_curve_and_slot() -> void:
 		% [policy.cover_multiplier_for_range(5.0), policy.cover_multiplier_for_range(12.0)],
 	)
 
+	_assert(
+		"Online moderate cover hint eases through the one-tile cutoff",
+		is_equal_approx(policy.cover_multiplier_for_range(4.0, true), 0.5)
+		and is_equal_approx(policy.cover_multiplier_for_range(4.5, true), 0.2525)
+		and is_equal_approx(policy.cover_multiplier_for_range(5.0, true), 0.005)
+		and is_equal_approx(policy.cover_multiplier_for_range(4.5), 0.5),
+		"online=%.4f offline=%.4f" % [
+			policy.cover_multiplier_for_range(4.5, true),
+			policy.cover_multiplier_for_range(4.5),
+		],
+	)
+
 	var map_data := MapDataClass.create_default()
 	for cell in map_data.get_object_cells():
 		map_data.clear_object(cell)
