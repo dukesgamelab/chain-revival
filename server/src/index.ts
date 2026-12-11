@@ -62,7 +62,7 @@ import { announceMultiplayer, matchLobby, startLobbyAnnouncements } from "./disc
 import type { PublicGame } from "./public_lobbies";
 import { startSurvivalAnnouncements } from "./discord_survival";
 import { startSurvivalScorePersistence } from "./survival_scores";
-import { allowSocketRequest, serveBrowserGame } from "./browser_game";
+import { allowSocketRequest, BROWSER_SOCKET_PATH, serveBrowserGame } from "./browser_game";
 import { handleLiveGamesHttp } from "./live_games_http";
 
 const PORT = parseInt(process.env.PORT ?? "3000", 10);
@@ -328,7 +328,7 @@ function publishLobbyDisconnect(record: ClientRecord | undefined): void {
   }
 }
 
-async function handleMessage(ws: WebSocket, clientId: string, raw: string): Promise<void> {
+async function handleMessage(ws: WebSocket, clientId: string, raw: string, browser = false): Promise<void> {
   const message = safeParseJson(raw);
   if (message === null) {
     console.log("Message is not valid JSON object");
@@ -341,6 +341,11 @@ async function handleMessage(ws: WebSocket, clientId: string, raw: string): Prom
   }
 
   if (message.type === "hello") {
+    if (browser && (message.devGuestId || typeof message.authToken !== "string" || !getUserId(message.authToken))) {
+      sendJson(ws, { type: "browser_auth_rejected", reason: "Sign in again to join regular multiplayer." });
+      setTimeout(() => ws.close(1008, "Browser account required"), 300).unref();
+      return;
+    }
     ensureFreshMatch();
     const clientName =
       typeof message.clientName === "string" ? message.clientName : "Unknown client";
@@ -390,6 +395,7 @@ async function handleMessage(ws: WebSocket, clientId: string, raw: string): Prom
       userId = getUserId(message.authToken);
       if (userId !== null) {
         const flags = await getPlayerFlags(userId);
+        if (ws.readyState !== ws.OPEN || !getClient(clientId)) return;
 
         if (flags?.is_banned) {
           const banReason = flags.ban_reason ?? "No reason provided";
@@ -653,6 +659,7 @@ async function handleMessage(ws: WebSocket, clientId: string, raw: string): Prom
     }
 
     const record = getClient(clientId);
+    if (browser && !record?.userId) return;
     if (record?.userId) {
       const existing = getClientByUserId(record.userId);
       if (existing && existing.clientId !== clientId && existing.assignedSide !== null) {
@@ -976,6 +983,7 @@ httpServer.listen(PORT, HOST, () => {
 
 wss.on("connection", (ws: WebSocket, request) => {
   const clientId = randomUUID();
+  const browser = request.url?.split("?", 1)[0] === BROWSER_SOCKET_PATH;
   let soloSession: SoloSession | null = null;
   let humanRegistered = false;
   let guestRoom: GuestRoom | null = null;
@@ -986,7 +994,8 @@ wss.on("connection", (ws: WebSocket, request) => {
     if (ws.readyState !== ws.OPEN || guestSessionRequested) return;
     const raw = data.toString();
     if (humanRegistered) {
-      void handleMessage(ws, clientId, raw);
+      if (browser && !getClient(clientId)?.userId) return;
+      void handleMessage(ws, clientId, raw, browser);
       return;
     }
     const message = safeParseJson(raw);
@@ -1026,11 +1035,12 @@ wss.on("connection", (ws: WebSocket, request) => {
       ws.close(1008, "Guest session not permitted here");
       return;
     }
+    if (browser && message.type !== "hello" && message.type !== "ping") return;
     if (message.type !== "ping") {
       registerClient(ws, clientId);
       humanRegistered = true;
     }
-    void handleMessage(ws, clientId, raw);
+    void handleMessage(ws, clientId, raw, browser);
   });
 
   ws.on("close", () => {

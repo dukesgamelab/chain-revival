@@ -72,9 +72,10 @@ func _ready() -> void:
 	_refresh_timer.timeout.connect(_on_refresh_timer)
 	add_child(_refresh_timer)
 
-	JoinLink.capture_startup()
-	if JoinLink.duplicate_activation:
-		return
+	if not OS.has_feature("web"):
+		JoinLink.capture_startup()
+		if JoinLink.duplicate_activation:
+			return
 	if DevGuestScript.is_enabled():
 		GameLog.log_system("[SupabaseAuth] Dev guest mode: not loading or sharing the saved account.")
 		return
@@ -114,7 +115,9 @@ func sign_in(email: String, password: String) -> void:
 	var body := JSON.stringify({"email": email, "password": password})
 	var headers := _auth_headers()
 	var url := "%s/auth/v1/token?grant_type=password" % SUPABASE_URL
-	_http_sign_in.request(url, headers, HTTPClient.METHOD_POST, body)
+	var error := _http_sign_in.request(url, headers, HTTPClient.METHOD_POST, body)
+	if error != OK:
+		sign_in_failed.emit("Could not start sign-in. Try again.")
 
 
 func request_password_reset(email: String) -> void:
@@ -393,6 +396,9 @@ func _bearer_headers() -> PackedStringArray:
 
 func _make_http(callback: String) -> HTTPRequest:
 	var req := HTTPRequest.new()
+	if OS.has_feature("web"):
+		req.timeout = 15.0
+		req.use_threads = false
 	req.request_completed.connect(Callable(self, callback))
 	add_child(req)
 	return req

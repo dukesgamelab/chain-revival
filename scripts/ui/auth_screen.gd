@@ -157,7 +157,7 @@ func _apply_mode() -> void:
 		_toggle_button.text = "Already have an account? Sign In"
 		_forgot_button.visible = false
 	else:
-		_subtitle.text = "Sign in to play online"
+		_subtitle.text = "Sign in with your Chain Revival account" if OS.has_feature("web") else "Sign in to play online"
 		_name_label.visible = false
 		_display_name_field.visible = false
 		_primary_button.text = "Sign In"

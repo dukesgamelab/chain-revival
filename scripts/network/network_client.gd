@@ -759,6 +759,8 @@ func _handle_message(message: Dictionary) -> void:
 					str(message.get("endCauseMessage", "")),
 				]
 			)
+		"browser_auth_rejected":
+			_on_side_denied(str(message.get("reason", "Sign in again to play.")))
 		"banned":
 			var reason := str(message.get("reason", "No reason provided"))
 			GameLog.log_system("[NetworkClient] Banned from server: %s" % reason)
