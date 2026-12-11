@@ -25,7 +25,6 @@ SupabaseAuth="*res://scripts/network/supabase_auth.gd"
 GameModeManager="*res://scripts/core/game_mode_manager.gd"
 PlayerSides="*res://scripts/network/player_side_manager.gd"
 CommandRouter="*res://scripts/core/command_router.gd"
-SupabaseAuth="*res://scripts/network/supabase_auth.gd"
 SupabaseRealtime="*res://scripts/network/supabase_realtime.gd"
 NetworkClient="*res://scripts/network/network_client.gd"
 GlobalChat="*res://scripts/network/global_chat.gd"
@@ -33,7 +32,6 @@ GameplayPolicies="*res://scripts/gameplay_policies/gameplay_policies.gd"
 GameRandom="*res://scripts/core/game_random.gd"
 DeterministicRNG="*res://scripts/core/deterministic_rng.gd"
 SimulationClock="*res://scripts/core/simulation_clock.gd"
-MCPRuntime="*uid://c0vs1uls478wi"
 
 [debug]
 
@@ -44,11 +42,8 @@ combat/los_verbose=false
 window/size/viewport_width=1920
 window/size/viewport_height=1080
 window/size/mode=2
+window/size/mode.web=0
 window/stretch/mode="canvas_items"
-
-[editor_plugins]
-
-enabled=PackedStringArray("res://addons/godot_mcp/plugin.cfg")
 
 [game]
 
@@ -96,6 +91,8 @@ rotate_view_right={
 3d/physics_engine="Jolt Physics"
 
 [rendering]
+
+renderer/rendering_method.web="gl_compatibility"
 
 rendering_device/driver.windows="d3d12"
 environment/defaults/default_clear_color=Color(0.22, 0.38, 0.18, 1)

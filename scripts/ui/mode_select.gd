@@ -68,7 +68,8 @@ func _ready() -> void:
 		_show_first_launch_hint()
 	else:
 		_add_linked_lobby_button()
-	_check_for_updates()
+	if not OS.has_feature("web"):
+		_check_for_updates()
 
 
 func _add_online_solo_buttons() -> void:
@@ -302,6 +303,8 @@ func _on_dev_guest_pressed() -> void:
 
 
 func _add_lan_button() -> void:
+	if OS.has_feature("web"):
+		return
 	var dev_box := get_node_or_null("Center/Panel/Margin/VBox/DevBox") as VBoxContainer
 	if dev_box == null:
 		return
@@ -691,6 +694,8 @@ func _add_settings_button() -> void:
 
 
 func _add_quit_button() -> void:
+	if OS.has_feature("web"):
+		return
 	var vbox := get_node_or_null("Center/Panel/Margin/VBox") as VBoxContainer
 	if vbox == null:
 		return
@@ -726,7 +731,8 @@ func _on_settings_pressed() -> void:
 	dlg.add_child(tabs)
 
 	_build_audio_tab(tabs)
-	_build_graphics_tab(tabs)
+	if not OS.has_feature("web"):
+		_build_graphics_tab(tabs)
 	_build_controls_tab(tabs)
 	if JoinLink.can_register() and not BuildConfig.is_survival_playtest():
 		_build_join_links_tab(tabs)

@@ -128,6 +128,8 @@ func _load_settings() -> void:
 
 
 func _apply_display_settings() -> void:
+	if OS.has_feature("web"):
+		return # The browser owns the canvas size, fullscreen, and refresh rate.
 	if fullscreen:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	else:
