@@ -394,3 +394,39 @@ export async function getPublicDisplayName(userId: string): Promise<string | nul
     return null;
   }
 }
+
+const SURVIVAL_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const PG_INT_MAX = 2_147_483_647;
+
+/** Save a server-verified completed run; a repeated run ID is a no-op. */
+export async function recordSurvivalRun(run: {
+  runId: string; userId: string | null; score: number; wave: number;
+}): Promise<void> {
+  if (!isConfigured() || !run.userId || !SURVIVAL_UUID.test(run.userId)
+    || !SURVIVAL_UUID.test(run.runId) || !Number.isInteger(run.score)
+    || run.score < 0 || run.score > PG_INT_MAX || !Number.isInteger(run.wave)
+    || run.wave < 1 || run.wave > PG_INT_MAX) return;
+
+  const url = `${SUPABASE_URL}/rest/v1/survival_runs?on_conflict=run_id`;
+  const body = JSON.stringify({
+    run_id: run.runId, player_id: run.userId, score: run.score, wave: run.wave,
+  });
+  let failure = "request error";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await new Promise(resolve => setTimeout(resolve, attempt * 250));
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { ...headers(), Prefer: "resolution=ignore-duplicates,return=minimal" },
+        body,
+        signal: AbortSignal.timeout(4500),
+      });
+      if (res.ok) return;
+      failure = `HTTP ${res.status}`;
+      if (res.status !== 429 && res.status < 500) break;
+    } catch {
+      failure = "network error or timeout";
+    }
+  }
+  console.error("[Supabase] Could not save Survival run %s: %s", run.runId, failure);
+}

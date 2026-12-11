@@ -59,6 +59,7 @@ import {
 import { announceMultiplayer, matchLobby, startLobbyAnnouncements } from "./discord_feeds";
 import type { PublicGame } from "./public_lobbies";
 import { startSurvivalAnnouncements } from "./discord_survival";
+import { startSurvivalScorePersistence } from "./survival_scores";
 import { handleLiveGamesHttp } from "./live_games_http";
 
 const PORT = parseInt(process.env.PORT ?? "3000", 10);
@@ -957,6 +958,7 @@ httpServer.listen(PORT, HOST, () => {
   console.log(`Authoritative match ${MATCH_ID} ready`);
   startLobbyAnnouncements();
   startSurvivalAnnouncements();
+  startSurvivalScorePersistence();
   if (HOST === "0.0.0.0") {
     console.log("LAN enabled — other machines can connect using this PC's IP address.");
   }
