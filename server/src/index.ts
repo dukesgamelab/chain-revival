@@ -862,16 +862,17 @@ async function serveStatic(req: import("node:http").IncomingMessage, res: import
   if (await handleDevLobbyHttp(req, res)) {
     return;
   }
-  const url = req.url ?? "/";
+  // Match the request pathname so cache-busting parameters do not become part of a filename.
+  const pathname = req.url?.split("?", 1)[0] || "/";
 
-  if (url === "/health") {
+  if (pathname === "/health") {
     res.writeHead(200, { "Content-Type": "text/plain" });
     res.end("ok");
     return;
   }
 
-  if (hasBuilds && url.startsWith("/builds/")) {
-    const buildFile = join(BUILDS_DIR, url.slice("/builds/".length));
+  if (hasBuilds && pathname.startsWith("/builds/")) {
+    const buildFile = join(BUILDS_DIR, pathname.slice("/builds/".length));
     try {
       const realPath = realpathSync(buildFile);
       if (!realPath.startsWith(realpathSync(BUILDS_DIR) + sep)) {
@@ -904,10 +905,10 @@ async function serveStatic(req: import("node:http").IncomingMessage, res: import
   }
 
   let filePath: string;
-  if (url === "/" || url === "/index.html") {
+  if (pathname === "/" || pathname === "/index.html") {
     filePath = join(WEBSITE_DIR, "index.html");
   } else {
-    filePath = join(WEBSITE_DIR, url);
+    filePath = join(WEBSITE_DIR, pathname);
   }
 
   try {
