@@ -24,6 +24,24 @@ const features = [
   },
 ] as const
 
+const fieldGuideLinks = [
+  {
+    path: '/history',
+    title: 'History of Chain of Command',
+    description: 'Go back to the original 2AM Games release and the community that kept it alive.',
+  },
+  {
+    path: '/how-to-play',
+    title: 'How to Play',
+    description: 'Learn the controls and pick a mode for your first match.',
+  },
+  {
+    path: '/contribute',
+    title: 'Help Create the Fight',
+    description: 'Find out how to contribute code, test builds, or help with game assets.',
+  },
+] as const
+
 function FeatureIcon({ name }: { name: (typeof features)[number]['icon'] }) {
   const common = {
     viewBox: '0 0 24 24',
@@ -136,8 +154,22 @@ export function Home() {
             ))}
           </div>
         </div>
-        <div className="mx-auto flex max-w-[1180px] justify-center px-6 pb-8 lg:px-10">
-          <Link to="/how-to-play" className="btn-line">How to Play</Link>
+      </section>
+
+      <section aria-labelledby="field-guide-heading" className="border-t border-cream/10 bg-black/20">
+        <div className="mx-auto max-w-[1240px] px-6 py-16 lg:px-10">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-olive">Field guide</p>
+          <h2 id="field-guide-heading" className="font-display mt-3 text-5xl leading-none text-cream sm:text-6xl">Explore Chain Revival.</h2>
+          <div className="mt-8 grid gap-4 md:grid-cols-3">
+            {fieldGuideLinks.map(({ path, title, description }) => (
+              <Link key={path} to={path} className="group border border-cream/15 bg-field p-6 transition-colors hover:border-olive/70 focus-visible:outline-2 focus-visible:outline-olive">
+                <h3 className="flex items-start justify-between gap-3 font-display text-3xl leading-none text-cream">
+                  {title}<span aria-hidden="true" className="text-xl leading-none text-olive">↗</span>
+                </h3>
+                <p className="mt-3 text-sm leading-relaxed text-mist">{description}</p>
+              </Link>
+            ))}
+          </div>
         </div>
       </section>
     </div>
