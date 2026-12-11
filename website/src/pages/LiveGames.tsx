@@ -40,8 +40,13 @@ function canJoin(game: LiveGame) {
   return game.joinable && game.status === 'waiting' && game.players < game.maxPlayers
 }
 
-function useLiveRequest<T>(path: string | null, parse: (data: unknown) => T) {
-  const [state, setState] = useState<{ path: string | null; value?: T | null; failed?: boolean }>({ path: null })
+type RequestResult<T> =
+  | { status: 'loaded'; value: T }
+  | { status: 'not_found' }
+  | { status: 'unavailable' }
+
+function useLiveRequest<T>(path: string | null, parse: (data: unknown) => T, allowNotFound = false) {
+  const [state, setState] = useState<{ path: string; result: RequestResult<T> }>()
 
   useEffect(() => {
     if (!path) return
@@ -54,15 +59,17 @@ function useLiveRequest<T>(path: string | null, parse: (data: unknown) => T) {
       try {
         const response = await fetch(requestPath, { signal, cache: 'no-store', headers: { Accept: 'application/json' } })
         if (!disposed) {
-          if (response.status === 404) setState({ path: requestPath, value: null })
-          else if (!response.ok) setState({ path: requestPath, failed: true })
-          else {
+          if (response.status === 404 && allowNotFound && response.headers.get('content-type')?.startsWith('application/json')) {
+            setState({ path: requestPath, result: { status: 'not_found' } })
+          } else if (!response.ok) {
+            setState({ path: requestPath, result: { status: 'unavailable' } })
+          } else {
             const value = parse(await response.json())
-            if (!disposed) setState({ path: requestPath, value })
+            if (!disposed) setState({ path: requestPath, result: { status: 'loaded', value } })
           }
         }
       } catch {
-        if (!disposed) setState({ path: requestPath, failed: true })
+        if (!disposed) setState({ path: requestPath, result: { status: 'unavailable' } })
       } finally {
         if (!disposed) timeout = setTimeout(() => void refresh(requestPath), 15_000)
       }
@@ -73,16 +80,17 @@ function useLiveRequest<T>(path: string | null, parse: (data: unknown) => T) {
       clearTimeout(timeout)
       controller?.abort()
     }
-  }, [path, parse])
+  }, [path, parse, allowNotFound])
 
-  return state.path === path ? state : undefined
+  return state?.path === path ? state.result : undefined
 }
 
 function parseList(data: unknown) {
-  if (typeof data !== 'object' || data === null || !('games' in data) || !Array.isArray(data.games)) {
+  if (typeof data !== 'object' || data === null || !('games' in data)
+    || !Array.isArray(data.games) || !data.games.every(isGame)) {
     throw new Error('Unexpected lobby list')
   }
-  return data.games.filter(isGame)
+  return data.games
 }
 
 function parseGame(data: unknown) {
@@ -97,7 +105,7 @@ const container = 'mx-auto max-w-[1040px] px-6 py-14 sm:py-20 lg:px-10'
 
 export function LiveGames() {
   const state = useLiveRequest('/api/live-games', parseList)
-  const games = state?.value ?? []
+  const games = state?.status === 'loaded' ? state.value : []
   const open = games.filter(canJoin)
   const active = games.filter(game => !canJoin(game))
   return (
@@ -110,8 +118,8 @@ export function LiveGames() {
       </p>
       <div aria-live="polite">
         {!state && <p className="mt-10 text-mist">Checking public games…</p>}
-        {(state?.failed || state?.value === null) && <p className="mt-10 text-mist">Lobby status is unavailable right now. Try the in-game Multiplayer menu.</p>}
-        {state?.value && games.length === 0 && (
+        {state?.status === 'unavailable' && <p className="mt-10 text-mist">Lobby status is unavailable right now. Try the in-game Multiplayer menu.</p>}
+        {state?.status === 'loaded' && games.length === 0 && (
           <p className="mt-10 border border-cream/15 bg-black/20 p-5 text-mist">No public games right now. Open Multiplayer in Chain Revival to host one.</p>
         )}
       </div>
@@ -148,8 +156,8 @@ function GameList({ title, games }: { title: string; games: LiveGame[] }) {
 export function JoinLobby() {
   const { lobbyId = '' } = useParams()
   const path = lobbyIdPattern.test(lobbyId) ? `/api/live-games/${lobbyId.toLowerCase()}` : null
-  const state = useLiveRequest(path, parseGame)
-  const game = state?.value
+  const state = useLiveRequest(path, parseGame, true)
+  const game = state?.status === 'loaded' ? state.value : undefined
   const joinable = game && canJoin(game)
   return (
     <div className={container}>
@@ -157,8 +165,8 @@ export function JoinLobby() {
       <h1 className={heading}>Join Lobby</h1>
       <div className="mt-6 leading-relaxed text-mist" aria-live="polite">
         {path && !state && <p>Checking whether this room still has a seat…</p>}
-        {state?.failed && <p>Could not check this room right now. Check Live Games or use the in-game Multiplayer menu.</p>}
-        {(!path || state?.value === null || (game && !joinable)) && (
+        {state?.status === 'unavailable' && <p>Could not check this room right now. Check Live Games or use the in-game Multiplayer menu.</p>}
+        {(!path || state?.status === 'not_found' || (game && !joinable)) && (
           <p>This lobby is no longer open. Check Live Games for another room.</p>
         )}
         {joinable && (
