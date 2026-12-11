@@ -453,8 +453,30 @@ test("rifle sustained suppression remains uncapped by the automatic-burst limit"
   assert.ok(Math.abs(shot.targetStress - expected) < 1e-12);
 });
 
-test("lethality is applied to hit chance", () => {
-  assert.equal(LETHALITY_MULTIPLIER, 0.9);
+test("a rifle makes one lethal roll against 60 percent of final hit chance", () => {
+  assert.equal(LETHALITY_MULTIPLIER, 0.6);
+  for (const [roll, expectedKill] of [[0.599, true], [0.601, false]] as const) {
+    const state = emptyState();
+    pair(state);
+    const shooter = usa(state);
+    shooter.assignWeapon("m1_garand", true);
+    const ammoBefore = shooter.ammoCurrent;
+    beginFirePrep(state, shooter, 1);
+    advanceSim(state, 5000);
+    const rolls: number[] = [];
+    const chance = state.rng.chance.bind(state.rng);
+    state.rng.chance = probability => {
+      rolls.push(probability);
+      return chance(probability);
+    };
+    state.rng.nextFloat = () => roll;
+    const shot = resolveShot(state, shooter, ger(state), true);
+    assert.equal(shot.fired, true);
+    assert.equal(shot.hitFinal, 1);
+    assert.deepEqual(rolls, [0.6]);
+    assert.equal(shot.killed, expectedKill);
+    assert.equal(shot.ammoCurrent, ammoBefore - 1);
+  }
 });
 
 test("prone shooter and target change final hit chance", () => {
