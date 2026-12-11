@@ -1689,6 +1689,12 @@ func _open_mission_debrief_dialog() -> void:
 		return
 	if not _game_state.scenario_ended:
 		return
+	# A guest can forfeit while the opponent is still in the deployment dialog.
+	# Release the exclusive window before opening the result.
+	if NetworkClient.is_guest_match():
+		for window in [_command_dialog, _assign_weapons_dialog, _pause_menu]:
+			if is_instance_valid(window) and window.visible:
+				window.hide()
 	_mission_debrief_dialog.bind_game_state(_game_state, _online_survival_score, _online_survival_wave)
 	_mission_debrief_dialog.popup_centered()
 

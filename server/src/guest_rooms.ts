@@ -24,7 +24,7 @@ function send(ws: WebSocket, payload: unknown): void {
 
 function reject(ws: WebSocket, reason: string): null {
   send(ws, { type: "guest_rejected", reason });
-  ws.close(1008, "Guest room unavailable");
+  setTimeout(() => ws.close(1008, "Guest room unavailable"), 500).unref();
   return null;
 }
 

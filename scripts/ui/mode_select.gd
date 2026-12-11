@@ -127,8 +127,10 @@ func _on_guest_pressed() -> void:
 	dialog.add_button("Survival", true, "survival")
 	dialog.add_button("1v1 vs AI", true, "bot_1v1")
 	dialog.add_button("Multiplayer", true, "multiplayer")
+	CocUiTheme.apply_to(dialog)
 	add_child(dialog)
 	dialog.custom_action.connect(func(mode: String):
+		dialog.hide()
 		dialog.queue_free()
 		if mode == "multiplayer":
 			_show_guest_multiplayer()
@@ -143,14 +145,23 @@ func _on_guest_pressed() -> void:
 func _show_guest_multiplayer() -> void:
 	var dialog := AcceptDialog.new()
 	dialog.title = "Guest Multiplayer"
-	dialog.dialog_text = "Unranked Farm Fight 1v1. Host to get an invite code, or enter a friend's code."
 	dialog.get_ok_button().text = "Close"
+	var content := VBoxContainer.new()
+	content.custom_minimum_size.x = 400
+	content.add_theme_constant_override("separation", 10)
+	dialog.add_child(content)
+	var info := Label.new()
+	info.text = "Unranked Farm Fight 1v1. Host to get an invite code, or enter a friend's code."
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(info)
 	var code_input := LineEdit.new()
+	code_input.name = "GuestCodeInput"
 	code_input.placeholder_text = "Invite code"
 	code_input.max_length = 16
-	dialog.add_child(code_input)
+	content.add_child(code_input)
 	dialog.add_button("Host", true, "host")
 	dialog.add_button("Join", true, "join")
+	CocUiTheme.apply_to(dialog)
 	add_child(dialog)
 	dialog.custom_action.connect(func(action: String):
 		var code := code_input.text.strip_edges().to_upper()
@@ -158,8 +169,9 @@ func _show_guest_multiplayer() -> void:
 			var format := RegEx.new()
 			format.compile("^[0-9A-F]{16}$")
 			if format.search(code) == null:
-				dialog.dialog_text = "Enter the full 16-character invite code."
+				info.text = "Enter the full 16-character invite code."
 				return
+		dialog.hide()
 		dialog.queue_free()
 		_open_guest_room("host" if action == "host" else code)
 	)
@@ -177,13 +189,20 @@ func _open_guest_room(room_request: String) -> void:
 		return
 	var dialog := AcceptDialog.new()
 	dialog.title = "Unranked Guest Room"
-	dialog.dialog_text = "Waiting for your opponent. Share this invite code:"
 	dialog.get_ok_button().text = "Cancel"
+	var content := VBoxContainer.new()
+	content.custom_minimum_size.x = 365
+	content.add_theme_constant_override("separation", 10)
+	dialog.add_child(content)
+	var info := Label.new()
+	info.text = "Waiting for your opponent. Share this invite code:"
+	content.add_child(info)
 	var code_box := LineEdit.new()
 	code_box.text = NetworkClient.guest_room_code
 	code_box.editable = false
-	dialog.add_child(code_box)
+	content.add_child(code_box)
 	dialog.add_button("Copy Code", true, "copy")
+	CocUiTheme.apply_to(dialog)
 	add_child(dialog)
 	dialog.custom_action.connect(func(_action: String): DisplayServer.clipboard_set(code_box.text))
 	dialog.confirmed.connect(dialog.queue_free)
@@ -1164,7 +1183,7 @@ func _show_first_launch_hint() -> void:
 	dlg.ok_button_text = "Got it"
 	dlg.min_size = Vector2(520, 280)
 	CocUiTheme.apply_to(dlg)
-	dlg.dialog_text = "Welcome, Commander!\n\nIf this is your first time, hit \"How to Play\" on the main menu for controls and tips.\n\nFor multiplayer, sign in first, then hit \"Multiplayer\" to find or host a game.\n\nGood luck out there."
+	dlg.dialog_text = "Welcome, Commander!\n\nIf this is your first time, hit \"How to Play\" on the main menu for controls and tips.\n\nUse \"Play as Guest\" to try online modes without an account when guest play is enabled. Sign in for public multiplayer and saved stats.\n\nGood luck out there."
 	add_child(dlg)
 	dlg.popup_centered()
 	# Write the flag only after the user dismisses the dialog.

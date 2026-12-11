@@ -972,10 +972,11 @@ wss.on("connection", (ws: WebSocket, request) => {
   let soloSession: SoloSession | null = null;
   let humanRegistered = false;
   let guestRoom: GuestRoom | null = null;
+  let guestSessionRequested = false;
   console.log("Client connected (%s)", clientId);
 
   ws.on("message", (data: RawData) => {
-    if (ws.readyState !== ws.OPEN) return;
+    if (ws.readyState !== ws.OPEN || guestSessionRequested) return;
     const raw = data.toString();
     if (humanRegistered) {
       void handleMessage(ws, clientId, raw);
@@ -992,15 +993,20 @@ wss.on("connection", (ws: WebSocket, request) => {
       return;
     }
     if (message.type === "guest_session") {
+      guestSessionRequested = true;
       const guest = guestSessions.issue(request.socket.remoteAddress ?? "unknown");
       if (guest) sendJson(ws, { type: "guest_session", name: guest.name, token: guest.token });
       else sendJson(ws, { type: "guest_rejected", reason: GUEST_PLAY_ENABLED
         ? "Guest sign-in is busy. Try again later." : "Guest play is not enabled on this server." });
-      ws.close(1000, "Guest session request complete");
+      // Godot discards pending data if it observes a close frame in the same poll.
+      const timer = setTimeout(() => ws.close(1000, "Guest session request complete"), 2000);
+      timer.unref();
+      ws.once("close", () => clearTimeout(timer));
       return;
     }
     if (message.type === "hello" && "guestRoom" in message) {
       guestRoom = enterGuestRoom(ws, clientId, message);
+      if (!guestRoom) guestSessionRequested = true; // Never fall back to the public match.
       return;
     }
     if (message.type === "hello" && "soloMode" in message) {

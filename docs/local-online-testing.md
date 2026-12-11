@@ -21,3 +21,23 @@ Remove that file to return to signed-in testing. A signed-in score test needs
 the local server configured for the same Supabase project as the client;
 after migration `037_survival_runs.sql`, completed signed-in Survival runs
 write real scores to that database. No deploy is required.
+
+## Guest play beta
+
+Keep production off unless you choose to enable it. To try locally, set
+`$env:ALLOW_GUEST_PLAY = '1'` in the PowerShell window that runs Node, then
+restart the server. This does not require Supabase credentials or a migration.
+Open **Play as Guest** in Godot and choose **Survival**, **1v1 vs AI**, or
+**Multiplayer**. For multiplayer, run a second copy of the game against the
+same server: one player selects **Host**, the other selects **Join** and enters
+the invite code. Friends who already have an account can also choose
+**Play as Guest** for an invite match.
+
+Guest multiplayer is invite-only, one-on-one on Farm Fight, and does not show
+up in Live Games or affect either player's account stats, prestige, or
+leaderboard. Guest play does not post to Discord or include in-match chat.
+A brief multiplayer disconnect keeps your seat for 30 seconds. Closing and
+reopening the game starts a new guest identity; there is no saved rejoin.
+Guest identities and guest rooms are in memory, so use a single server
+instance for this beta (a restart clears both). Do not enable the separate
+developer guest flag for public guest play.
