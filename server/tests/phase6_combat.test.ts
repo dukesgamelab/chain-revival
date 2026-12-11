@@ -26,6 +26,11 @@ import {
   vec,
 } from "../src/types";
 import { getWeapon } from "../src/weapons";
+import {
+  MODERATE_COVER_SUPPRESSION_MULT,
+  PRONE_SUPPRESSION_MULT,
+  rangeSuppressionGainRuntime,
+} from "../src/stress_accuracy";
 
 function emptyState(): GameState {
   const state = new GameState(MapData.empty(24, 24));
@@ -403,6 +408,49 @@ test("automatic bursts cap lethal rolls without trimming ammo, tracers or cadenc
       assert.equal(shot.fireReadyAfterMsec - at, BASE_FIRE_CYCLE_SEC * 1000, id);
     }
   }
+});
+
+test("automatic bursts cap sustained stress before cover and prone reductions", () => {
+  for (const [id, range] of [["thompson", 11], ["bar", 19]] as const) {
+    const weapon = getWeapon(id)!;
+    const base = rangeSuppressionGainRuntime(weapon.suppressionGenerated, weapon.stressLimitTiles, range);
+    assert.ok(base < 65 && base * 1.5 > 65, id);
+    for (const [sustained, protectedTarget] of [[false, false], [true, false], [true, true]] as const) {
+      const state = emptyState();
+      pair(state, vec(4, 2), vec(4, 2 + range));
+      usa(state).assignWeapon(id, true);
+      usa(state).sustainedFire = sustained;
+      if (protectedTarget) {
+        ger(state).positionState = POSITION_DOWN;
+        state.map.placeObject(vec(4, 1 + range), "haybail", "BG01");
+      }
+      beginFirePrep(state, usa(state), range);
+      advanceSim(state, 5000);
+      state.rng.forceChance = false;
+      const shot = resolveShot(state, usa(state), ger(state), true);
+      const reduction = protectedTarget ? MODERATE_COVER_SUPPRESSION_MULT * PRONE_SUPPRESSION_MULT : 1;
+      assert.equal(shot.fired, true, id);
+      assert.equal(shot.hadCover, protectedTarget, id);
+      assert.ok(Math.abs(shot.targetStress - (sustained ? 65 : base) * reduction) < 1e-12, id);
+    }
+  }
+});
+
+test("rifle sustained suppression remains uncapped by the automatic-burst limit", () => {
+  const state = emptyState();
+  pair(state, vec(4, 2), vec(4, 13));
+  const shooter = usa(state);
+  const rifle = getWeapon("m1_garand")!;
+  shooter.assignWeapon(rifle.weaponId, true);
+  shooter.sustainedFire = true;
+  beginFirePrep(state, shooter, 11);
+  advanceSim(state, 5000);
+  state.rng.forceChance = false;
+  const shot = resolveShot(state, shooter, ger(state), true);
+  assert.equal(shot.fired, true);
+  const expected = rangeSuppressionGainRuntime(rifle.suppressionGenerated, rifle.stressLimitTiles, 11) * 1.5;
+  assert.ok(expected > 65 && expected < 100);
+  assert.ok(Math.abs(shot.targetStress - expected) < 1e-12);
 });
 
 test("lethality is applied to hit chance", () => {
