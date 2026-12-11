@@ -1761,7 +1761,47 @@ func _on_ammo_adjust_requested(soldier_id: int, delta: int) -> void:
 	_present_action_result(result)
 
 
+var _touch_controls := TouchBrowser.is_active()
+var _battlefield_gestures := BattlefieldGestures.new()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		_battlefield_gestures.reset()
+
+
+## After the map owns a contact, keep handling it even if it crosses the HUD.
+## New single touches still reach the GUI first.
+func _input(event: InputEvent) -> void:
+	if not _touch_controls or not _battlefield_gestures.is_active():
+		return
+	if event is InputEventScreenTouch and (_battlefield_gestures.owns(event.index) or event.pressed):
+		_handle_battlefield_touch(event)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventScreenDrag and _battlefield_gestures.owns(event.index):
+		var gesture := _battlefield_gestures.move(event.index, event.position)
+		if not gesture.is_empty():
+			_camera.apply_touch_camera(gesture.before, gesture.after, gesture.scale)
+		get_viewport().set_input_as_handled()
+
+
+func _handle_battlefield_touch(event: InputEventScreenTouch) -> void:
+	if event.pressed:
+		_battlefield_gestures.press(event.index, event.position)
+	elif _battlefield_gestures.release(event.index, event.position, event.canceled):
+		var world := _world.get_global_transform_with_canvas().affine_inverse() * event.position
+		_handle_map_primary_at(world)
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if _touch_controls:
+		if event is InputEventScreenTouch:
+			if _boot_complete:
+				_handle_battlefield_touch(event)
+			get_viewport().set_input_as_handled()
+			return
+		if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
+			return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if (
 			event.keycode == KEY_QUOTELEFT
@@ -1838,11 +1878,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not mouse_event.pressed:
 		return
 
-	var clicked_cell := IsometricGrid.world_to_cell_at_point(_get_world_mouse_local())
-	var target_cell := clicked_cell
-	if _map_data != null:
-		target_cell = _map_data.clamp_to_bounds(target_cell)
-
 	if mouse_event.button_index == MOUSE_BUTTON_RIGHT:
 		if _fire_at_mode:
 			_exit_fire_at_mode("Targeting cancelled.")
@@ -1866,9 +1901,17 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if mouse_event.button_index != MOUSE_BUTTON_LEFT:
 		return
+	_handle_map_primary_at(_get_world_mouse_local())
+
+
+func _handle_map_primary_at(world: Vector2) -> void:
+	if _session == null or _game_state == null:
+		return
+	var clicked_cell := IsometricGrid.world_to_cell_at_point(world)
+	var target_cell := _map_data.clamp_to_bounds(clicked_cell) if _map_data != null else clicked_cell
 
 	if _fire_at_mode:
-		var clicked_soldier: SoldierState = _find_living_soldier_at_mouse()
+		var clicked_soldier: SoldierState = _find_living_soldier_at_point(world)
 		if clicked_soldier != null and clicked_soldier.team_id == _session.active_team_id:
 			_command_bar.show_status("Cannot shoot friendlies.")
 			get_viewport().set_input_as_handled()
@@ -1884,7 +1927,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if _face_mode:
-		var clicked_soldier: SoldierState = _find_living_soldier_at_mouse()
+		var clicked_soldier: SoldierState = _find_living_soldier_at_point(world)
 		if clicked_soldier != null and clicked_soldier.team_id == _session.active_team_id:
 			_command_bar.show_status("Cannot face onto friendlies.")
 			get_viewport().set_input_as_handled()
@@ -4554,7 +4597,10 @@ func _find_enemy_in_fire_at_aim_cone(aim_world: Vector2, click_cell: Vector2i) -
 
 ## Resolve a soldier under the cursor (grid cell + sprite proximity for isometric picking).
 func _find_living_soldier_at_mouse() -> SoldierState:
-	var world := _get_world_mouse_local()
+	return _find_living_soldier_at_point(_get_world_mouse_local())
+
+
+func _find_living_soldier_at_point(world: Vector2) -> SoldierState:
 	var clicked_cell := IsometricGrid.world_to_cell_at_point(world)
 
 	var exact: SoldierState = _game_state.find_living_soldier_at_cell(clicked_cell)
