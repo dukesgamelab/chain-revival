@@ -22,6 +22,13 @@ signal set_commanders_requested
 signal assign_weapons_requested
 signal ammo_adjust_requested(soldier_id: int, delta: int)
 signal retreat_requested
+signal touch_utility_requested(action: String)
+
+var touch_orders: TouchOrderBar
+var _touch_states: Dictionary = {}
+var _touch_squad_enabled := true
+var _touch_masks: Dictionary = {}
+var _touch_restore: Button
 
 @onready var _squad_row: SquadCommandRow = %SquadRow
 @onready var _rows: Array[SoldierCommandRow] = [
@@ -140,6 +147,103 @@ func _ready() -> void:
 	if not get_viewport().size_changed.is_connected(_apply_toolbar_metrics):
 		get_viewport().size_changed.connect(_apply_toolbar_metrics)
 	_apply_toolbar_metrics()
+	if TouchBrowser.is_active():
+		touch_orders = TouchOrderBar.new()
+		add_child(touch_orders)
+		touch_orders.order_chosen.connect(_choose_touch_order)
+		touch_orders.scope_chosen.connect(_choose_touch_scope)
+		touch_orders.utility_chosen.connect(touch_utility_requested.emit)
+		%BottomHost.hide()
+		_touch_restore = Button.new()
+		_touch_restore.text = "Touch controls"
+		_touch_restore.add_theme_font_size_override("font_size", 23)
+		_touch_restore.custom_minimum_size = Vector2(190, 64)
+		add_child(_touch_restore)
+		_touch_restore.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		_touch_restore.offset_left = -200
+		_touch_restore.offset_top = 12
+		_touch_restore.offset_right = -10
+		_touch_restore.pressed.connect(toggle_touch_classic)
+		_touch_restore.hide()
+		_refresh_touch_actions()
+
+
+func toggle_touch_classic() -> void:
+	if touch_orders == null:
+		return
+	var classic := touch_orders.visible
+	touch_orders.visible = not classic
+	%BottomHost.visible = classic
+	_touch_restore.visible = classic
+
+
+func _choose_touch_scope(id: int) -> void:
+	cancel_touch_order()
+	if id > 0:
+		set_selected_soldier(id)
+	_refresh_touch_actions()
+
+
+func cancel_touch_order() -> void:
+	clear_move_targeting()
+	clear_fire_at_mode()
+	clear_face_mode()
+	clear_grenade_mode()
+	if touch_orders != null:
+		touch_orders.set_target_text("Choose an order · Drag map to pan", false)
+
+
+func _choose_touch_order(order: String, id: int) -> void:
+	var all := id == SQUAD_ID
+	var state: SoldierState = _touch_states.get(id)
+	if all:
+		for candidate in _touch_states.values():
+			if candidate.is_alive():
+				state = candidate
+				break
+	match order:
+		"run", "crawl":
+			var mode := MovementMode.RUN if order == "run" else MovementMode.CRAWL
+			if all: _on_squad_move_mode_toggled(mode, true)
+			else: _on_row_move_mode_toggled(id, mode, true)
+		"fire":
+			if all: _on_squad_fire_at_toggled(true)
+			else: _on_row_fire_at_toggled(id, true)
+		"face":
+			if all: _on_squad_face_toggled(true)
+			else: _on_row_face_toggled(id, true)
+		"grenade":
+			if all: _on_squad_grenade_toggled(true)
+			else: _on_row_grenade_toggled(id, true)
+		"stance":
+			if state == null: return
+			var go_down := state.position_state != PositionState.DOWN
+			if all: _on_squad_position_toggled(go_down)
+			else: _on_row_position_toggled(id, go_down)
+		"fire_mode":
+			if state == null: return
+			var mode := FireControlState.HOLD_FIRE if state.fire_control_state != FireControlState.HOLD_FIRE else FireControlState.FIRE_AT_WILL
+			if all: _on_squad_fire_control_selected(mode)
+			else: _on_row_fire_control_selected(id, mode)
+
+
+func _refresh_touch_actions() -> void:
+	if touch_orders == null:
+		return
+	var id := touch_orders.selected_scope
+	var state: SoldierState = _touch_states.get(id)
+	var active := id == 0 and _touch_squad_enabled
+	var can_act := active or (state != null and state.is_alive() and not state.is_stunned())
+	var can_fire := can_act and (state == null or not CombatSystem.is_stress_panicked(state.stress))
+	var mask: Dictionary = _touch_masks.get(id, {})
+	touch_orders.update_actions({
+		"run": can_act and (mask.is_empty() and not _touch_masks.has(id) or mask.get("run_to", false)),
+		"crawl": can_act and (not _touch_masks.has(id) or mask.get("crawl_to", false)),
+		"fire": can_fire and (not _touch_masks.has(id) or mask.get("fire_at", false)),
+		"face": can_act and (not _touch_masks.has(id) or mask.get("face", false)),
+		"grenade": can_act and (state == null or state.grenade_count > 0) and (not _touch_masks.has(id) or mask.get("grenade", false)),
+		"stance": can_act and (not _touch_masks.has(id) or mask.get("position", false)), "fire_mode": can_fire and (not _touch_masks.has(id) or mask.get("hold_fire", false) or mask.get("fire_at_will", false)),
+	})
 
 
 func _process(delta: float) -> void:
@@ -396,6 +500,10 @@ func sync_soldier_row(row_index: int, state: SoldierState, hit_pct: float = -1.0
 	row.set_ammo(state.ammo_current, state.ammo_max)
 	_soldier_weapon_names[row_index] = state.weapon_name
 	var alive := state.is_alive()
+	_touch_states[row_index + 1] = state
+	if touch_orders != null:
+		touch_orders.set_scope_available(row_index + 1, alive)
+		_refresh_touch_actions()
 	## Grey the row only on death — stun must not look like a kill.
 	row.set_row_enabled(alive)
 	row.set_position_state(state.position_state)
@@ -423,12 +531,18 @@ func set_soldier_row_interactive(row_index: int, enabled: bool) -> void:
 
 
 func apply_tutorial_button_mask(row_index: int, mask: Dictionary) -> void:
+	_touch_masks[row_index + 1] = mask
+	_refresh_touch_actions()
 	if row_index < 0 or row_index >= _rows.size():
 		return
 	_rows[row_index].set_button_mask(mask)
 
 
 func set_squad_row_enabled(enabled: bool) -> void:
+	_touch_squad_enabled = enabled
+	if touch_orders != null:
+		touch_orders.set_scope_available(0, enabled)
+		_refresh_touch_actions()
 	for child in _squad_row.get_children():
 		if child is Button:
 			child.disabled = not enabled
@@ -512,6 +626,8 @@ func append_chat_system(text: String) -> void:
 
 func set_deployment_phase(is_deployment: bool, remaining_sec: float = 0.0) -> void:
 	_refresh_deployment_stage_label(is_deployment, remaining_sec)
+	if touch_orders != null and is_deployment:
+		touch_orders.set_clock("Deploy %ds" % int(ceil(remaining_sec)))
 	var retreat := %RetreatButton as Button
 	if retreat != null:
 		retreat.disabled = is_deployment
@@ -524,6 +640,8 @@ func set_scenario_clock(remaining_sec: float) -> void:
 	var total := int(maxi(0, int(ceil(remaining_sec))))
 	@warning_ignore("integer_division")
 	timer.text = "%02d:%02d" % [total / 60, total % 60]
+	if touch_orders != null:
+		touch_orders.set_clock(timer.text)
 	timer.add_theme_color_override("font_color", CocUiTheme.TEXT_STATUS_RED)
 
 

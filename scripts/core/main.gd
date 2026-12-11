@@ -1490,6 +1490,7 @@ func _connect_command_bar() -> void:
 	_command_bar.assign_weapons_requested.connect(_on_assign_weapons_requested)
 	_command_bar.ammo_adjust_requested.connect(_on_ammo_adjust_requested)
 	_command_bar.retreat_requested.connect(_on_retreat_requested)
+	_command_bar.touch_utility_requested.connect(_on_touch_utility)
 
 
 func _ensure_command_dialog() -> void:
@@ -1511,6 +1512,8 @@ func _ensure_assign_weapons_dialog() -> void:
 
 
 func _open_command_dialog_for_deployment() -> void:
+	if _touch_controls:
+		return
 	if _game_state == null or not _game_state.is_deployment_phase():
 		return
 	_open_command_dialog()
@@ -1763,11 +1766,15 @@ func _on_ammo_adjust_requested(soldier_id: int, delta: int) -> void:
 
 var _touch_controls := TouchBrowser.is_active()
 var _battlefield_gestures := BattlefieldGestures.new()
+var _touch_preview_cell := Vector2i(-1, -1)
+var _touch_preview_point := Vector2.ZERO
+var _touch_target_marker: Line2D
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
 		_battlefield_gestures.reset()
+		_clear_touch_preview()
 
 
 ## After the map owns a contact, keep handling it even if it crosses the HUD.
@@ -1790,7 +1797,7 @@ func _handle_battlefield_touch(event: InputEventScreenTouch) -> void:
 		_battlefield_gestures.press(event.index, event.position)
 	elif _battlefield_gestures.release(event.index, event.position, event.canceled):
 		var world := _world.get_global_transform_with_canvas().affine_inverse() * event.position
-		_handle_map_primary_at(world)
+		_preview_touch_target(world)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1902,6 +1909,68 @@ func _unhandled_input(event: InputEvent) -> void:
 	if mouse_event.button_index != MOUSE_BUTTON_LEFT:
 		return
 	_handle_map_primary_at(_get_world_mouse_local())
+
+
+func _touch_targeting() -> bool:
+	return _move_targeting or _fire_at_mode or _face_mode or _grenade_mode
+
+
+func _clear_touch_preview() -> void:
+	_touch_preview_cell = Vector2i(-1, -1)
+	if is_instance_valid(_touch_target_marker):
+		_touch_target_marker.hide()
+
+
+func _touch_order_prompt() -> void:
+	if not _touch_controls or _command_bar == null or _command_bar.touch_orders == null:
+		return
+	_clear_touch_preview()
+	var targeting := _touch_targeting()
+	_command_bar.touch_orders.set_target_text("Tap a target tile" if targeting else "Choose an order · Drag map to pan",
+		false, targeting)
+
+
+func _preview_touch_target(world: Vector2) -> void:
+	if not _touch_targeting() or _map_data == null or _command_bar.touch_orders == null:
+		return
+	var cell := IsometricGrid.world_to_cell_at_point(world)
+	if not _map_data.is_in_bounds(cell):
+		_touch_order_prompt()
+		return
+	_touch_preview_cell = cell
+	_touch_preview_point = world
+	if not is_instance_valid(_touch_target_marker):
+		_touch_target_marker = Line2D.new()
+		_touch_target_marker.width = 4.0
+		_touch_target_marker.default_color = Color("ff8778")
+		_touch_target_marker.antialiased = true
+		_touch_target_marker.closed = true
+		_touch_target_marker.z_index = 400
+		_world.add_child(_touch_target_marker)
+	_touch_target_marker.points = IsometricGrid.diamond_corners(IsometricGrid.grid_to_world(cell))
+	_touch_target_marker.show()
+	_command_bar.touch_orders.set_target_text("Tile %d, %d · Apply to confirm" % [cell.x, cell.y], true)
+
+
+func _on_touch_utility(action: String) -> void:
+	match action:
+		"apply":
+			if _touch_preview_cell.x >= 0 and _touch_targeting():
+				var target := _touch_preview_point
+				_touch_order_prompt()
+				_handle_map_primary_at(target)
+		"cancel":
+			_command_bar.cancel_touch_order()
+		"center":
+			_on_center_camera_requested()
+		"rotate_left":
+			_touch_order_prompt()
+			_on_rotate_view_left_requested()
+		"rotate_right":
+			_touch_order_prompt()
+			_on_rotate_view_right_requested()
+		"menu":
+			_toggle_pause_menu()
 
 
 func _handle_map_primary_at(world: Vector2) -> void:
@@ -2271,6 +2340,24 @@ func _toggle_pause_menu() -> void:
 		live_notice.text = "The match continues while this menu is open."
 		live_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		vbox.add_child(live_notice)
+	if _touch_controls:
+		for entry in [["Loadout", "_open_assign_weapons_dialog"], ["Team command", "_open_command_dialog"]]:
+			var action := Button.new()
+			action.text = str(entry[0])
+			action.custom_minimum_size.y = 58.0
+			action.pressed.connect(func():
+				dlg.hide()
+				call_deferred(str(entry[1]))
+			)
+			vbox.add_child(action)
+		var classic := Button.new()
+		classic.text = "Classic toolbar / chat"
+		classic.custom_minimum_size.y = 58.0
+		classic.pressed.connect(func():
+			dlg.hide()
+			_command_bar.toggle_touch_classic()
+		)
+		vbox.add_child(classic)
 	_pause_server_status = Label.new()
 	_pause_server_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pause_server_status.add_theme_font_size_override("font_size", 12)
@@ -4407,6 +4494,7 @@ func _on_move_targeting_changed(is_active: bool, soldier_id: int, movement_mode:
 		_refresh_armed_movement_views(soldier_id)
 		if not arm_message.is_empty():
 			_command_bar.show_status(arm_message)
+	_touch_order_prompt()
 
 
 func _begin_fire_at_engagement() -> void:
@@ -4430,6 +4518,7 @@ func _on_fire_at_mode_changed(is_active: bool, soldier_id: int) -> void:
 	else:
 		_los_visualizer.hide_preview()
 		_sync_fire_at_ui_from_engagements()
+	_touch_order_prompt()
 
 
 func _on_grenade_mode_changed(is_active: bool, soldier_id: int) -> void:
@@ -4445,6 +4534,7 @@ func _on_grenade_mode_changed(is_active: bool, soldier_id: int) -> void:
 		if soldier_id > 0:
 			_control_fireteam().select_soldier(soldier_id)
 			_refresh_all_views()
+	_touch_order_prompt()
 
 
 func _on_face_mode_changed(is_active: bool, soldier_id: int) -> void:
@@ -4460,6 +4550,7 @@ func _on_face_mode_changed(is_active: bool, soldier_id: int) -> void:
 		if soldier_id > 0:
 			_control_fireteam().select_soldier(soldier_id)
 			_refresh_all_views()
+	_touch_order_prompt()
 
 
 func _on_save_requested() -> void:
