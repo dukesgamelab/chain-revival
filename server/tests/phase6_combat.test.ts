@@ -377,6 +377,34 @@ test("both-client combat payload is a delta not a full GameState", () => {
   assert.ok(shot.deathSpriteFamily);
 });
 
+test("automatic bursts cap lethal rolls without trimming ammo, tracers or cadence", () => {
+  for (const [id, maxRolls] of [["thompson", 2], ["mp40", 2], ["bar", 3], ["mg42", 3]] as const) {
+    for (const lowAmmo of [false, true]) {
+      const state = emptyState();
+      pair(state, vec(4, 4), vec(4, 8));
+      const weapon = getWeapon(id)!;
+      const shooter = usa(state);
+      shooter.assignWeapon(id, true);
+      if (lowAmmo) shooter.ammoCurrent = 1;
+      const ammo = shooter.ammoCurrent;
+      const cost = Math.min(ammo, weapon.roundsPerAttack);
+      const rolls = Math.min(cost, maxRolls);
+      beginFirePrep(state, shooter, 4);
+      advanceSim(state, 5000);
+      const at = state.clock.getTicksMsec();
+      state.rng.forceChance = false;
+      const shot = resolveShot(state, shooter, ger(state), true);
+      assert.equal(shot.fired, true, id);
+      assert.equal(state.rng.callCount, rolls, id);
+      const perRound = shot.hitFinal * LETHALITY_MULTIPLIER;
+      assert.ok(Math.abs(shot.killChance - (1 - (1 - perRound) ** rolls)) < 1e-12);
+      assert.equal(shot.ammoCurrent, ammo - cost, id);
+      assert.equal(shot.tracerCount, weapon.tracerCount, id);
+      assert.equal(shot.fireReadyAfterMsec - at, BASE_FIRE_CYCLE_SEC * 1000, id);
+    }
+  }
+});
+
 test("lethality is applied to hit chance", () => {
   assert.equal(LETHALITY_MULTIPLIER, 0.9);
 });

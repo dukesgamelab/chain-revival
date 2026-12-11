@@ -34,7 +34,7 @@ import {
 } from "./stress_accuracy";
 import { onSoldierKilled } from "./scenario_rules";
 import { FIRE_AT_WILL, POSITION_DOWN, type CombatShotPayload, type Vec2i } from "./types";
-import { ammoCost, effectiveWeaponRange } from "./weapons";
+import { ammoCost, effectiveWeaponRange, WEAPON_LMG, WEAPON_SMG } from "./weapons";
 
 export interface CombatTickResult {
   shots: CombatShotPayload[];
@@ -142,7 +142,11 @@ export function resolveShot(
     shot.hadCover = true;
   }
   const perRoundKill = clamp(chance * LETHALITY_MULTIPLIER, 0, 1);
-  const rounds = Math.max(cost, 0);
+  // Burst ammunition, tracers and cadence stay unchanged. Additional
+  // points in the same game burst are not independent full-strength rolls.
+  const rollLimit = weapon.weaponType === WEAPON_SMG ? 2 :
+    weapon.weaponType === WEAPON_LMG ? 3 : Infinity;
+  const rounds = Math.min(Math.max(cost, 0), rollLimit);
   shot.killChance = rounds > 0 ? 1 - (1 - perRoundKill) ** rounds : 0;
   let scored = false;
   for (let i = 0; i < rounds; i += 1) {
