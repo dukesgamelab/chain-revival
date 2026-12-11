@@ -36,15 +36,15 @@ export function Play() {
 
   return (
     <section className="mx-auto max-w-4xl px-6 py-16 sm:py-24">
-      <p className="text-xs font-semibold uppercase tracking-[0.22em] text-olive-300">Desktop browser beta</p>
+      <p className="text-xs font-semibold uppercase tracking-[0.22em] text-olive-300">Browser beta</p>
       <h1 className="mt-3 font-display text-5xl uppercase text-cream sm:text-7xl">Play in Browser</h1>
       <p className="mt-6 max-w-xl text-lg leading-relaxed text-mist">
-        Play Chain Revival with a mouse and keyboard, no install required. Use your existing account
+        Play Chain Revival on a computer, phone, or tablet, no install required. Use your existing account
         for public multiplayer and saved results, or pick Play as Guest for Survival, 1v1 vs AI,
         and invite-only Farm Fight.
       </p>
       <p className="mt-3 max-w-xl text-sm text-mist">
-        The first load downloads the game’s assets. Phone and tablet touch controls aren’t supported yet.
+        The first load downloads the game’s assets. On a phone, turn it sideways and use the touch toolbar.
       </p>
 
       <div className="mt-8 rounded-lg border border-cream/15 bg-black/20 p-5 sm:p-7">

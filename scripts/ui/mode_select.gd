@@ -34,6 +34,7 @@ var _update_progress_label: Label
 
 var _sign_in_label: Label
 var _online_solo_buttons: HBoxContainer
+var _solo_buttons: Array[Button] = []
 var _guest_button: Button
 
 func _ready() -> void:
@@ -65,11 +66,53 @@ func _ready() -> void:
 	_add_settings_button()
 	_add_quit_button()
 	if JoinLink.pending_lobby_id.is_empty():
-		_show_first_launch_hint()
+		if not TouchBrowser.is_active():
+			_show_first_launch_hint()
 	else:
 		_add_linked_lobby_button()
+	if TouchBrowser.is_active():
+		_layout_touch_menu()
 	if not OS.has_feature("web"):
 		_check_for_updates()
+
+
+func _layout_touch_menu() -> void:
+	var menu: VBoxContainer = $Center/Panel/Margin/VBox
+	var margin: MarginContainer = $Center/Panel/Margin
+	for side in ["top", "bottom", "left", "right"]:
+		margin.add_theme_constant_override("margin_" + side, 14)
+	menu.add_theme_constant_override("separation", 7)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 7)
+	menu.add_child(grid)
+	menu.move_child(grid, _single_player_button.get_index())
+	var buttons: Array = []
+	if _guest_button != null:
+		buttons.append(_guest_button)
+	buttons.append(_multiplayer_button)
+	if _online_solo_buttons != null:
+		buttons.append_array(_online_solo_buttons.get_children())
+	for child in menu.get_children():
+		if child is Button and not buttons.has(child):
+			buttons.append(child)
+	for entry in buttons:
+		var button := entry as Button
+		button.reparent(grid, false)
+		button.custom_minimum_size = Vector2(370, 66)
+		button.add_theme_font_size_override("font_size", 24)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if _online_solo_buttons != null:
+		_online_solo_buttons.hide()
+
+
+func _style_touch_dialog(dialog: AcceptDialog, buttons: Array[Button] = []) -> void:
+	if not TouchBrowser.is_active():
+		return
+	for button in buttons + [dialog.get_ok_button()]:
+		button.custom_minimum_size = Vector2(106, 62)
+		button.add_theme_font_size_override("font_size", 24)
 
 
 func _add_online_solo_buttons() -> void:
@@ -96,6 +139,7 @@ func _add_online_solo_button(label_text: String, solo_mode: String, tooltip := "
 	button.add_theme_font_size_override("font_size", 17)
 	button.pressed.connect(_on_online_solo_pressed.bind(solo_mode))
 	_online_solo_buttons.add_child(button)
+	_solo_buttons.append(button)
 
 
 func _add_guest_button() -> void:
@@ -125,9 +169,11 @@ func _on_guest_pressed() -> void:
 	dialog.title = "Play as Guest"
 	dialog.dialog_text = "Playing as %s. Scores and progress are not saved." % NetworkClient.guest_display_name
 	dialog.get_ok_button().text = "Close"
-	dialog.add_button("Survival", true, "survival")
-	dialog.add_button("1v1 vs AI", true, "bot_1v1")
-	dialog.add_button("Multiplayer", true, "multiplayer")
+	_style_touch_dialog(dialog, [
+		dialog.add_button("Survival", true, "survival"),
+		dialog.add_button("1v1 vs AI", true, "bot_1v1"),
+		dialog.add_button("Multiplayer", true, "multiplayer"),
+	])
 	CocUiTheme.apply_to(dialog)
 	add_child(dialog)
 	dialog.custom_action.connect(func(mode: String):
@@ -159,8 +205,11 @@ func _show_guest_multiplayer() -> void:
 	code_input.placeholder_text = "Invite code"
 	code_input.max_length = 16
 	content.add_child(code_input)
-	dialog.add_button("Host", true, "host")
-	dialog.add_button("Join", true, "join")
+	_style_touch_dialog(dialog, [dialog.add_button("Host", true, "host"), dialog.add_button("Join", true, "join")])
+	if TouchBrowser.is_active():
+		code_input.custom_minimum_size.y = 66
+		code_input.add_theme_font_size_override("font_size", 28)
+		code_input.text_submitted.connect(func(_code: String): dialog.custom_action.emit("join"))
 	CocUiTheme.apply_to(dialog)
 	add_child(dialog)
 	dialog.custom_action.connect(func(action: String):
@@ -177,7 +226,7 @@ func _show_guest_multiplayer() -> void:
 	)
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
-	dialog.popup_centered(Vector2i(540, 180))
+	dialog.popup_centered(Vector2i(670, 235) if TouchBrowser.is_active() else Vector2i(540, 180))
 
 
 func _open_guest_room(room_request: String) -> void:
@@ -201,13 +250,17 @@ func _open_guest_room(room_request: String) -> void:
 	code_box.text = NetworkClient.guest_room_code
 	code_box.editable = false
 	content.add_child(code_box)
-	dialog.add_button("Copy Code", true, "copy")
+	_style_touch_dialog(dialog, [dialog.add_button("Copy Code", true, "copy")])
+	if TouchBrowser.is_active():
+		code_box.custom_minimum_size.y = 66.0
+		code_box.add_theme_font_size_override("font_size", 28)
+		code_box.focus_entered.connect(code_box.select_all)
 	CocUiTheme.apply_to(dialog)
 	add_child(dialog)
 	dialog.custom_action.connect(func(_action: String): DisplayServer.clipboard_set(code_box.text))
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
-	dialog.popup_centered(Vector2i(540, 180))
+	dialog.popup_centered(Vector2i(670, 235) if TouchBrowser.is_active() else Vector2i(540, 180))
 	while is_instance_valid(dialog) and not dialog.is_queued_for_deletion():
 		if not NetworkClient.guest_room_error.is_empty():
 			error = NetworkClient.guest_room_error
@@ -1043,9 +1096,8 @@ func _set_buttons_enabled(enabled: bool) -> void:
 	_offline_quick_button.disabled = not enabled
 	_offline_quick_ai_button.disabled = not enabled
 	_survival_mode_button.disabled = not enabled
-	if _online_solo_buttons != null:
-		for child in _online_solo_buttons.get_children():
-			(child as Button).disabled = not enabled
+	for button in _solo_buttons:
+		button.disabled = not enabled
 	if _tutorial_button != null:
 		_tutorial_button.disabled = not enabled
 	if _how_to_play_button != null:
