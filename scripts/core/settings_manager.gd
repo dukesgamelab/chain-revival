@@ -42,6 +42,8 @@ var _keybinds: Dictionary = {}
 
 
 func _ready() -> void:
+	if TouchBrowser.is_active():
+		get_tree().root.content_scale_size = Vector2i(1152, 648)
 	_load_settings()
 	_apply_display_settings()
 	_apply_keybinds()
