@@ -13,6 +13,7 @@ import { Leaderboard } from './pages/Leaderboard'
 import { Player } from './pages/Player'
 import { Regiments } from './pages/Regiments'
 import { Download } from './pages/Download'
+import { Play } from './pages/Play'
 import { Appeal } from './pages/Appeal'
 import { Admin } from './pages/Admin'
 import { RegimentManage } from './pages/RegimentManage'
@@ -40,6 +41,7 @@ function AppRoutes() {
         <Route path="regiments" element={<Regiments />} />
         {user && <Route path="regiment/manage" element={<RegimentManage />} />}
         <Route path="download" element={<Download />} />
+        <Route path="play" element={<Play />} />
         <Route path="history" element={<History />} />
         <Route path="contribute" element={<Contribute />} />
         <Route path="how-to-play" element={<HowToPlay />} />

@@ -37,6 +37,7 @@ export function Nav({ user, profile, onSignOut }: NavProps) {
             ) : (
               <Link to="/" className={location.pathname === '/' ? textLinkActive : textLink}>Home</Link>
             )}
+            <Link to="/play" className={location.pathname === '/play' ? textLinkActive : textLink}>Play in Browser</Link>
             <Link to="/live-games" className={location.pathname === '/live-games' || location.pathname.startsWith('/join/') ? textLinkActive : textLink}>Live Games</Link>
             <Link to="/media" className={location.pathname === '/media' ? textLinkActive : textLink}>Media</Link>
             {settings.announcements_enabled && (
@@ -120,6 +121,7 @@ export function Nav({ user, profile, onSignOut }: NavProps) {
             ) : (
               <Link to="/" className={textLink}>Home</Link>
             )}
+            <Link to="/play" className={location.pathname === '/play' ? textLinkActive : textLink}>Play in Browser</Link>
             <Link to="/live-games" className={location.pathname === '/live-games' || location.pathname.startsWith('/join/') ? textLinkActive : textLink}>Live Games</Link>
             <Link to="/media" className={location.pathname === '/media' ? textLinkActive : textLink}>Media</Link>
             {settings.announcements_enabled && (

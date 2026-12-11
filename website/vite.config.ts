@@ -14,6 +14,10 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     proxy: {
+      '^/(?:api/browser-game(?:\\?|$)|game/)': {
+        target: `http://127.0.0.1:${Number(port)}`,
+        ws: true,
+      },
       '^/api/live-games(?:/|\\?|$)': {
         target: `http://127.0.0.1:${Number(port)}`,
         configure(proxy) {
