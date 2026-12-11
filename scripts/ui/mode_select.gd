@@ -77,13 +77,17 @@ func _add_online_solo_buttons() -> void:
 	_online_solo_buttons.add_theme_constant_override("separation", 8)
 	vbox.add_child(_online_solo_buttons)
 	vbox.move_child(_online_solo_buttons, _survival_mode_button.get_index() + 1)
-	_add_online_solo_button("Survival - Online", "survival")
+	_add_online_solo_button(
+		"Survival - Online (Preview)", "survival",
+		"One wave on the server. No difficulty picker or recurring waves yet.",
+	)
 	_add_online_solo_button("1v1 vs AI - Online", "bot_1v1")
 
 
-func _add_online_solo_button(label_text: String, solo_mode: String) -> void:
+func _add_online_solo_button(label_text: String, solo_mode: String, tooltip := "") -> void:
 	var button := Button.new()
 	button.text = label_text
+	button.tooltip_text = tooltip
 	button.custom_minimum_size.y = 44
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.add_theme_font_size_override("font_size", 17)
@@ -414,7 +418,10 @@ func _how_to_play_paper_style() -> StyleBoxFlat:
 
 
 func _fill_how_to_play_page(page: VBoxContainer) -> void:
-	_howto_heading(page, "Survival")
+	_howto_heading(page, "Survival - Online (Preview)")
+	_howto_body(page, "Play one private wave on the server. Difficulty selection and recurring waves are only in offline Survival for now.")
+
+	_howto_heading(page, "Survival (Offline)")
 	_howto_body(
 		page,
 		"You command a U.S. fireteam on the farm. German squads keep arriving. Hold the field as long as you can.",

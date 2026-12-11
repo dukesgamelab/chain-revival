@@ -32,7 +32,7 @@ export function HowToPlay() {
           <Mode name="Tutorial">Learn how to select your soldiers, move, and give orders.</Mode>
           <Mode name="Single Player">Set up a local match, with AI-controlled slots for practice against the computer.</Mode>
           <Mode name="Survival Mode: 1 v All">Hold Farm Fight offline as enemy fireteams arrive. The difficulty setting changes how often new squads deploy.</Mode>
-          <Mode name="Survival - Online">When available in your build, choose this to start a private, server-run Survival session.</Mode>
+          <Mode name="Survival - Online (Preview)">Play one private wave on the server. For difficulty settings and recurring waves, pick offline Survival instead.</Mode>
           <Mode name="1v1 vs AI - Online">When available in your build, choose this for a private, server-run match against one AI opponent rather than waiting for another player.</Mode>
           <Mode name="Multiplayer">Sign in and choose a room from the multiplayer browser to host or join a human match. Check <Link className="underline underline-offset-4 hover:text-cream" to="/live-games">Live Games</Link> for rooms with open seats.</Mode>
         </dl>
