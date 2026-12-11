@@ -62,6 +62,7 @@ import { announceMultiplayer, matchLobby, startLobbyAnnouncements } from "./disc
 import type { PublicGame } from "./public_lobbies";
 import { startSurvivalAnnouncements } from "./discord_survival";
 import { startSurvivalScorePersistence } from "./survival_scores";
+import { allowSocketRequest, serveBrowserGame } from "./browser_game";
 import { handleLiveGamesHttp } from "./live_games_http";
 
 const PORT = parseInt(process.env.PORT ?? "3000", 10);
@@ -848,6 +849,7 @@ const MIME_TYPES: Record<string, string> = {
 };
 
 const WEBSITE_DIR = resolve(__dirname, "../../website/dist");
+const BROWSER_GAME_DIR = resolve(process.env.WEB_GAME_DIR ?? resolve(__dirname, "../../build/web"));
 const BUILDS_DIR = resolve(__dirname, "../../builds");
 const hasWebsite = existsSync(WEBSITE_DIR);
 const hasBuilds = existsSync(BUILDS_DIR);
@@ -861,6 +863,7 @@ if (hasBuilds) {
 }
 
 async function serveStatic(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) {
+  if (await serveBrowserGame(req, res, BROWSER_GAME_DIR)) return;
   if (await handleLiveGamesHttp(req, res)) return;
   if (await handleDevLobbyHttp(req, res)) {
     return;
@@ -950,7 +953,11 @@ async function serveStatic(req: import("node:http").IncomingMessage, res: import
 // HTTP server handles website + health checks; WebSocket upgrades attach to it.
 const httpServer = createServer(serveStatic);
 
-const wss = new WebSocketServer({ server: httpServer, maxPayload: 64 * 1024 });
+const wss = new WebSocketServer({
+  server: httpServer,
+  maxPayload: 64 * 1024,
+  verifyClient: ({ req }: { req: import("node:http").IncomingMessage }) => allowSocketRequest(req),
+});
 
 httpServer.listen(PORT, HOST, () => {
   console.log(`Chain Revival multiplayer server running on ws://${HOST}:${PORT}`);

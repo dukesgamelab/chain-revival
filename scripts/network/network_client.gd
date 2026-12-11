@@ -129,13 +129,32 @@ static func select_match_endpoint(
 	return ONLINE_SERVER_URL
 
 
+## Browser account tokens only ever go to the same origin that serves the game,
+## not to an address from a lobby row, a URL parameter, or a local override.
+func web_match_endpoint() -> String:
+	var location := JavaScriptBridge.get_interface("location")
+	if not location:
+		return ""
+	var protocol := str(location.protocol)
+	var hostname := str(location.hostname)
+	if protocol == "https:":
+		return "wss://%s/game/ws" % str(location.host)
+	if protocol == "http:" and hostname in ["localhost", "127.0.0.1", "[::1]"]:
+		return "ws://%s/game/ws" % str(location.host)
+	return ""
+
+
 func guest_match_endpoint() -> String:
+	if OS.has_feature("web"):
+		return web_match_endpoint()
 	return select_match_endpoint(
 		server_url, server_url_overridden, true, OS.has_feature("editor"), false,
 	)
 
 
 func _match_endpoint() -> String:
+	if OS.has_feature("web"):
+		return web_match_endpoint()
 	if _using_guest:
 		return guest_match_endpoint()
 	return select_match_endpoint(
@@ -202,6 +221,8 @@ func ensure_guest_session() -> String:
 	if not _guest_token.is_empty() and _guest_endpoint == endpoint:
 		return ""
 	var peer := WebSocketPeer.new()
+	if endpoint.is_empty():
+		return "Browser play requires HTTPS or localhost."
 	if peer.connect_to_url(endpoint) != OK:
 		return "Could not reach the online server."
 	var sent := false
