@@ -46,3 +46,5 @@ testing/
 
 # Build artifacts (including generated Godot web bundles)
 /build/
+
+/website/public/game/

@@ -1,0 +1,37 @@
+# Chain Revival desktop browser beta
+
+One Godot project exports both **Web Desktop** and **Windows Desktop**. Both
+use the existing authoritative Node server and player accounts. The browser
+opens the game at `/game/`; the normal website entry is `/play`. The client
+uses the origin that served the game, with HTTPS/WSS outside localhost. Don't
+serve the game bundle from a separate host. Touch controls are not in this beta.
+
+## Try locally
+
+1. Use the same Godot version as the Windows workflow (4.7.2). Install its export
+   templates in Godot, then export **Web Desktop** to `build/web/index.html`.
+   On Linux/macOS, `sh tools/export_web_beta.sh` also compresses the bundle.
+2. Build the website from `website/` with `npm ci` and `npm run build`.
+3. In the PowerShell window for Node, set `$env:WEB_GAME_ENABLED = '1'`
+   and `$env:ALLOW_GUEST_PLAY = '1'`. Restart Node as in
+   [local online testing](local-online-testing.md).
+4. Open `http://127.0.0.1:3000/play` in a desktop browser and select
+   **Launch Game**. Use **Play as Guest** to start Survival, 1v1 vs AI, or
+   invite-only Farm Fight. Open a second tab for the invite test.
+   The Vite dev server also proxies the bundle and socket to local Node.
+5. For account play, configure Node's usual Supabase credentials and sign in
+   **inside the game**. The website and game sign-in screens use the same
+   account but separate browser sessions. No database migration is needed
+   for Web; normal signed-in score persistence still needs the existing
+   Survival migration. Never run score-writing tests against production.
+
+## Build and release
+
+**Build Browser Beta** in GitHub Actions produces an artifact, not a release
+or deploy. For a planned Fly deployment, optionally unpack its files into
+`website/public/game/` before building the app image. The existing website
+build copies the bundle into `/website/dist/game`. Enable `WEB_GAME_ENABLED`
+on the server only when the bundle is present and ready. Guest access is an
+independent `ALLOW_GUEST_PLAY` toggle; this beta's guest sessions and rooms
+require a single server process. Keep both build exports on the same release
+revision. Windows build and updater workflows are unchanged.

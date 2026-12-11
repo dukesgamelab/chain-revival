@@ -152,8 +152,7 @@ func _show_guest_multiplayer() -> void:
 	content.add_theme_constant_override("separation", 10)
 	dialog.add_child(content)
 	var info := Label.new()
-	info.text = "Unranked Farm Fight 1v1. Host to get an invite code, or enter a friend's code."
-	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.text = "Farm Fight 1v1 (unranked). Host or enter a friend's code."
 	content.add_child(info)
 	var code_input := LineEdit.new()
 	code_input.name = "GuestCodeInput"
@@ -178,7 +177,7 @@ func _show_guest_multiplayer() -> void:
 	)
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
-	dialog.popup_centered()
+	dialog.popup_centered(Vector2i(540, 180))
 
 
 func _open_guest_room(room_request: String) -> void:
@@ -208,7 +207,7 @@ func _open_guest_room(room_request: String) -> void:
 	dialog.custom_action.connect(func(_action: String): DisplayServer.clipboard_set(code_box.text))
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
-	dialog.popup_centered()
+	dialog.popup_centered(Vector2i(540, 180))
 	while is_instance_valid(dialog) and not dialog.is_queued_for_deletion():
 		if not NetworkClient.guest_room_error.is_empty():
 			error = NetworkClient.guest_room_error
@@ -255,6 +254,8 @@ func _show_online_error(error: String) -> void:
 	var dialog := AcceptDialog.new()
 	dialog.title = "Online match unavailable"
 	dialog.dialog_text = error
+	if OS.has_feature("web"):
+		CocUiTheme.apply_to(dialog)
 	add_child(dialog)
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)

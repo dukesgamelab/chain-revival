@@ -341,6 +341,7 @@ async function handleMessage(ws: WebSocket, clientId: string, raw: string, brows
   }
 
   if (message.type === "hello") {
+    if (browser && getClient(clientId)?.userId) return;
     if (browser && (message.devGuestId || typeof message.authToken !== "string" || !getUserId(message.authToken))) {
       sendJson(ws, { type: "browser_auth_rejected", reason: "Sign in again to join regular multiplayer." });
       setTimeout(() => ws.close(1008, "Browser account required"), 300).unref();
@@ -396,6 +397,11 @@ async function handleMessage(ws: WebSocket, clientId: string, raw: string, brows
       if (userId !== null) {
         const flags = await getPlayerFlags(userId);
         if (ws.readyState !== ws.OPEN || !getClient(clientId)) return;
+        if (browser && !flags) {
+          sendJson(ws, { type: "browser_auth_rejected", reason: "Could not verify your player profile. Try signing in again." });
+          setTimeout(() => ws.close(1008, "Browser account unavailable"), 300).unref();
+          return;
+        }
 
         if (flags?.is_banned) {
           const banReason = flags.ban_reason ?? "No reason provided";

@@ -35,6 +35,7 @@ const PANEL_MARGIN := 2
 const BUTTON_GAP := 1
 
 static var _cached_theme: Theme
+static var _web_dialog_theme: Theme
 static var _font: Font
 static var _blank_tex_normal: Texture2D
 static var _blank_tex_pressed: Texture2D
@@ -121,7 +122,25 @@ static func apply_to(node: Node) -> void:
 	if node is Control:
 		(node as Control).theme = get_theme()
 	elif node is Window:
-		(node as Window).theme = get_theme()
+		(node as Window).theme = _get_web_dialog_theme() if OS.has_feature("web") else get_theme()
+
+
+static func _get_web_dialog_theme() -> Theme:
+	if _web_dialog_theme == null:
+		_web_dialog_theme = get_theme().duplicate() as Theme
+		var surface := StyleBoxFlat.new()
+		surface.bg_color = Color("a6a39a")
+		surface.content_margin_left = 16.0
+		surface.content_margin_right = 16.0
+		surface.content_margin_top = 16.0
+		surface.content_margin_bottom = 16.0
+		_web_dialog_theme.set_stylebox("panel", "AcceptDialog", surface)
+		for kind in ["Label", "Button", "LineEdit"]:
+			_web_dialog_theme.set_font_size("font_size", kind, 19)
+		_web_dialog_theme.set_color("font_color", "LineEdit", TEXT_WHITE)
+		_web_dialog_theme.set_color("font_uneditable_color", "LineEdit", TEXT_WHITE)
+		_web_dialog_theme.set_color("font_placeholder_color", "LineEdit", Color("cccccc"))
+	return _web_dialog_theme
 
 
 static func selected_modulate(is_selected: bool) -> Color:

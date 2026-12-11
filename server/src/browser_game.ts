@@ -28,7 +28,7 @@ const ASSET_TYPES = new Map([
 ]);
 
 /** Only the flat, generated Godot bundle. Never fall back to the website HTML for missing assets. */
-export async function serveBrowserGame(req: IncomingMessage, res: ServerResponse, dir: string): Promise<boolean> {
+export async function serveBrowserGame(req: IncomingMessage, res: ServerResponse, dir: string, enabled = browserGameEnabled): Promise<boolean> {
   const path = (req.url ?? "/").split("?", 1)[0];
   const status = path === "/api/browser-game";
   if (!status && !path.startsWith("/game/")) return false;
@@ -38,7 +38,7 @@ export async function serveBrowserGame(req: IncomingMessage, res: ServerResponse
     return true;
   }
   if (status) {
-    const ready = browserGameEnabled && await Promise.all(["index.html", "index.js", "index.wasm", "index.pck"]
+    const ready = enabled && await Promise.all(["index.html", "index.js", "index.wasm", "index.pck"]
       .map(name => stat(join(dir, name)).then(s => s.isFile() && s.size > 0, () => false))).then(entries => entries.every(Boolean));
     res.writeHead(200, { ...headers, "Content-Type": "application/json" });
     res.end(req.method === "HEAD" ? undefined : JSON.stringify({ ready }));
@@ -47,18 +47,30 @@ export async function serveBrowserGame(req: IncomingMessage, res: ServerResponse
   const file = path === "/game/" ? "index.html" : path.slice("/game/".length);
   const ext = file.substring(file.lastIndexOf("."));
   const type = ASSET_TYPES.get(ext);
-  if (!browserGameEnabled || !/^index(?:\.[A-Za-z0-9_-]+)+$/.test(file) || !type) {
+  if (!enabled || !/^index(?:\.[A-Za-z0-9_-]+)+$/.test(file) || !type) {
     res.writeHead(404, headers).end();
     return true;
   }
   const fullPath = join(dir, file);
-  const info = await stat(fullPath).catch(() => null);
+  const compressible = ext === ".pck" || ext === ".wasm";
+  const acceptsGzip = (req.headers["accept-encoding"] ?? "").split(",").some(value =>
+    /^gzip(?:\s*;\s*q=(?:1(?:\.0+)?|0\.0*[1-9][0-9]*))?$/i.test(value.trim()));
+  const gzip = compressible && acceptsGzip ? await stat(fullPath + ".gz").catch(() => null) : null;
+  const compressed = gzip?.isFile() && gzip.size > 0;
+  const info = compressed ? gzip : await stat(fullPath).catch(() => null);
   if (!info?.isFile()) {
     res.writeHead(404, headers).end();
     return true;
   }
-  res.writeHead(200, { ...headers, "Cache-Control": "no-cache", "Content-Type": type, "Content-Length": info.size });
+  const etag = `W/"${info.size.toString(16)}-${Math.trunc(info.mtimeMs).toString(16)}-${compressed ? "gz" : "raw"}"`;
+  const cache = { ...headers, "Cache-Control": "no-cache", ETag: etag,
+    ...(compressible ? { Vary: "Accept-Encoding" } : {}), ...(compressed ? { "Content-Encoding": "gzip" } : {}) };
+  if (req.headers["if-none-match"] === etag) {
+    res.writeHead(304, cache).end();
+    return true;
+  }
+  res.writeHead(200, { ...cache, "Content-Type": type, "Content-Length": info.size });
   if (req.method === "HEAD") res.end();
-  else await pipeline(createReadStream(fullPath), res).catch(() => res.destroy());
+  else await pipeline(createReadStream(compressed ? fullPath + ".gz" : fullPath), res).catch(() => res.destroy());
   return true;
 }

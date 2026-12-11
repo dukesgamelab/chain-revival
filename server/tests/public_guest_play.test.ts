@@ -24,8 +24,8 @@ class Peer {
   readonly messages: Frame[] = [];
   readonly socket: WebSocket;
   readonly opened: Promise<void>;
-  constructor(url: string) {
-    this.socket = new WebSocket(url);
+  constructor(url: string, origin?: string) {
+    this.socket = new WebSocket(url, { origin });
     this.opened = new Promise((resolve, reject) => {
       this.socket.once("open", resolve);
       this.socket.on("error", reject);
@@ -55,13 +55,13 @@ async function listen(server: Server): Promise<number> {
   return (server.address() as AddressInfo).port;
 }
 
-async function launch(enabled: boolean, dbPort: number, withServer: (peer: () => Peer) => Promise<void>): Promise<void> {
+async function launch(enabled: boolean, dbPort: number, withServer: (peer: (browser?: boolean) => Peer) => Promise<void>): Promise<void> {
   const addresses = createServer();
   const port = await listen(addresses);
   await new Promise<void>(resolve => addresses.close(() => resolve()));
   const server: ChildProcess = spawn(process.execPath, ["--import", "tsx", "src/index.ts"], {
     env: { ...process.env, BIND_HOST: "127.0.0.1", PORT: String(port), ALLOW_GUEST_PLAY: enabled ? "1" : "",
-      ALLOW_DEV_GUESTS: "", SUPABASE_URL: `http://127.0.0.1:${dbPort}`, SUPABASE_JWT_SECRET: fixtureSecret,
+      ALLOW_DEV_GUESTS: "", WEB_GAME_ENABLED: "1", SUPABASE_URL: `http://127.0.0.1:${dbPort}`, SUPABASE_JWT_SECRET: fixtureSecret,
       SUPABASE_SERVICE_ROLE_KEY: "fixture", FLY_APP_NAME: "", LOBBY_CLEANUP_FLY_APP: "",
       DISCORD_MULTIPLAYER_WEBHOOK_URL: "", DISCORD_SURVIVAL_WEBHOOK_URL: "" },
   });
@@ -75,8 +75,9 @@ async function launch(enabled: boolean, dbPort: number, withServer: (peer: () =>
       await sleep(25);
     }
     assert.match(output.join(""), /Authoritative match/);
-    await withServer(() => {
-      const peer = new Peer(`ws://127.0.0.1:${port}`);
+    await withServer((browser = false) => {
+      const peer = new Peer(`ws://127.0.0.1:${port}${browser ? "/game/ws" : ""}`,
+        browser ? `http://127.0.0.1:${port}` : undefined);
       peers.push(peer);
       return peer;
     });
@@ -127,7 +128,7 @@ test("real WebSockets: guest and signed-in paths, guest forfeit and reconnect is
     });
     await launch(true, dbPort, async peer => {
       const issue = async () => {
-        const p = peer();
+        const p = peer(true);
         await p.send("guest_session");
         return p.wait("guest_session");
       };
@@ -135,7 +136,7 @@ test("real WebSockets: guest and signed-in paths, guest forfeit and reconnect is
       const opponent = await issue();
       assert.notEqual(guest.name, opponent.name);
       for (const [soloMode, map] of [["survival", "ff_farm_survival"], ["bot_1v1", "ff_farm"]]) {
-        const p = peer();
+        const p = peer(true);
         await p.send("hello", { guestToken: guest.token, soloMode });
         assert.equal((await p.wait("match_snapshot")).mapId, map);
         await p.wait("match_ready");
@@ -152,7 +153,7 @@ test("real WebSockets: guest and signed-in paths, guest forfeit and reconnect is
       await host.send("hello", { guestToken: guest.token, guestRoom: "host" });
       const code = (await host.wait("guest_room")).code;
       assert.match(String(code), /^[A-F0-9]{16}$/);
-      const visitor = peer();
+      const visitor = peer(true);
       await visitor.send("hello", { guestToken: opponent.token, guestRoom: code });
       const { matchId } = await host.wait("welcome");
       assert.equal((await visitor.wait("welcome")).matchId, matchId);
@@ -166,7 +167,7 @@ test("real WebSockets: guest and signed-in paths, guest forfeit and reconnect is
       const wrong = peer();
       await wrong.send("hello", { guestToken: (await issue()).token, guestRoom: code, guestReconnect: true });
       await wrong.wait("guest_rejected");
-      const resumed = peer();
+      const resumed = peer(true);
       await resumed.send("hello", { guestToken: opponent.token, guestRoom: code, guestReconnect: true });
       const welcome = await resumed.wait("welcome");
       assert.equal(welcome.reconnected, true);
@@ -181,14 +182,20 @@ test("real WebSockets: guest and signed-in paths, guest forfeit and reconnect is
       assert.equal(ended.germanyPPEarned, 0);
       assert.deepEqual(writes, []);
 
-      const signed = peer();
+      const signed = peer(true);
       await signed.send("hello", { authToken: login(), soloMode: "survival" });
       assert.equal((await signed.wait("match_snapshot")).mapId, "ff_farm_survival");
-      const publicSigned = peer();
+      const unsignedBrowser = peer(true);
+      await unsignedBrowser.send("hello");
+      await unsignedBrowser.wait("browser_auth_rejected");
+      const publicSigned = peer(true);
       await publicSigned.send("hello", { authToken: login() });
       assert.equal((await publicSigned.wait("welcome")).userId, accountId);
       await publicSigned.send("request_side", { side: "USA" });
       assert.equal((await publicSigned.wait("side_assigned")).side, "USA");
+      const native = peer();
+      await native.send("hello");
+      assert.equal((await native.wait("welcome")).matchId, "local-mp-1");
     });
   } finally {
     await new Promise<void>(resolve => db.close(() => resolve()));
