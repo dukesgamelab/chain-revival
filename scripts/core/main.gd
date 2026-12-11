@@ -1573,8 +1573,16 @@ func _on_assign_weapons_briefing_requested() -> void:
 
 
 func _on_command_dialog_closed() -> void:
+	## Online: closing a local window does not advance the server phase.
+	if GameModeManager.is_local_multiplayer():
+		if _game_state != null and _game_state.is_deployment_phase():
+			_sync_deployment_hud()
+			if _command_bar != null and not _game_state.locks_deployment_zone():
+				_command_bar.show_status("Waiting for the server's deployment countdown.")
+			_refresh_ai_plan_hud()
+		return
 	## Offline / untimed: closing Command starts the scenario immediately.
-	## SP/MP timed deployment: stay in deploy until the 15s countdown ends.
+	## Offline timed deployment: stay in deploy until the 15s countdown ends.
 	if _game_state != null and _game_state.is_deployment_phase():
 		if _game_state.locks_deployment_zone():
 			_sync_deployment_hud()
