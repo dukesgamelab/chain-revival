@@ -70,6 +70,7 @@ signal player_disconnected_received(side: String, reconnect_window_sec: int)
 signal player_reconnected_received(side: String)
 signal reconnect_failed
 signal reconnect_started
+signal guest_match_resumed(snapshot: Dictionary)
 
 var _socket := WebSocketPeer.new()
 var _connected := false
@@ -544,7 +545,7 @@ func _process(_delta: float) -> void:
 func _on_connected() -> void:
 	_connected = true
 	_connecting = false
-	if _reconnecting:
+	if _reconnecting and not is_guest_match():
 		GameLog.log_system("[NetworkClient] Reconnected to server.")
 		_reconnecting = false
 		_reconnect_attempts = 0
@@ -568,7 +569,7 @@ func _on_disconnected() -> void:
 		_start_reconnect_loop()
 		return
 
-	if _reconnecting and was_connecting:
+	if _reconnecting and (was_connecting or (is_guest_match() and was_connected)):
 		_reconnect_attempts += 1
 		GameLog.log_system("[NetworkClient] Reconnect attempt %d/%d failed." % [_reconnect_attempts, MAX_RECONNECT_ATTEMPTS])
 		if _reconnect_attempts >= MAX_RECONNECT_ATTEMPTS or Time.get_ticks_msec() > _reconnect_deadline_msec:
@@ -609,7 +610,8 @@ func _send_hello() -> void:
 		send_json(hello)
 		return
 	if not _guest_room_request.is_empty():
-		hello["guestRoom"] = _guest_room_request
+		hello["guestRoom"] = guest_room_code if _reconnecting else _guest_room_request
+		hello["guestReconnect"] = _reconnecting
 		send_json(hello)
 		return
 	if not selected_map_id.is_empty():
@@ -690,6 +692,8 @@ func _handle_message(message: Dictionary) -> void:
 			if guest_room_error.begins_with("Your guest session"):
 				_guest_token = ""
 				guest_display_name = ""
+			if _reconnecting:
+				_abort_reconnect()
 		"match_ready":
 			match_ready_received = true
 			match_ready.emit()
@@ -798,6 +802,11 @@ func _on_match_snapshot(snapshot: Dictionary) -> void:
 		]
 	)
 	match_snapshot_received.emit(last_snapshot)
+	if _reconnecting and is_guest_match() and welcome_reconnected:
+		_reconnecting = false
+		_reconnect_attempts = 0
+		guest_match_resumed.emit(last_snapshot)
+		_emit_status()
 
 
 func _on_move_result(payload: Dictionary) -> void:
@@ -946,9 +955,10 @@ func _attempt_reconnect() -> void:
 	GameLog.log_system("[NetworkClient] Reconnect attempt %d..." % (_reconnect_attempts + 1))
 	_connecting = true
 	var tls_opts: TLSOptions = null
-	if server_url.begins_with("wss://"):
+	var endpoint := _match_endpoint()
+	if endpoint.begins_with("wss://"):
 		tls_opts = TLSOptions.client()
-	var err := _socket.connect_to_url(server_url, tls_opts)
+	var err := _socket.connect_to_url(endpoint, tls_opts)
 	if err != OK:
 		_connecting = false
 		_reconnect_attempts += 1

@@ -1021,7 +1021,7 @@ wss.on("connection", (ws: WebSocket, request) => {
   });
 
   ws.on("close", () => {
-    if (guestRoom) { guestRoom.leave(clientId); return; }
+    if (guestRoom) { guestRoom.disconnect(clientId); return; }
     if (soloSession) {
       soloSession.dispose();
       return;

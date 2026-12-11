@@ -3379,6 +3379,8 @@ func _ensure_multiplayer_result_signals() -> void:
 		NetworkClient.player_disconnected_received.connect(_on_opponent_disconnected)
 	if not NetworkClient.player_reconnected_received.is_connected(_on_opponent_reconnected):
 		NetworkClient.player_reconnected_received.connect(_on_opponent_reconnected)
+	if not NetworkClient.guest_match_resumed.is_connected(_on_guest_match_resumed):
+		NetworkClient.guest_match_resumed.connect(_on_guest_match_resumed)
 	if not NetworkClient.reconnect_started.is_connected(_on_reconnect_started):
 		NetworkClient.reconnect_started.connect(_on_reconnect_started)
 	if not NetworkClient.reconnect_failed.is_connected(_on_reconnect_failed):
@@ -3637,6 +3639,17 @@ func _on_opponent_reconnected(side_name: String) -> void:
 	if _command_bar != null:
 		_command_bar.append_chat_system("OPPONENT RECONNECTED: %s player is back." % side_name)
 		_command_bar.show_status("Opponent reconnected. Match continues.")
+
+
+func _on_guest_match_resumed(snapshot: Dictionary) -> void:
+	if _game_state == null:
+		return
+	AuthoritativeSyncClass.apply_snapshot(_game_state, snapshot)
+	_invalidate_fog_cache()
+	if bool(snapshot.get("deploymentComplete", false)):
+		_on_network_deployment_ended()
+	_refresh_all_views()
+	_command_bar.show_status("Reconnected to guest match.")
 
 
 func _on_reconnect_started() -> void:

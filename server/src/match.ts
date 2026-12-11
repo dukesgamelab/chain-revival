@@ -324,7 +324,11 @@ export class LocalMatch {
 
   sendSnapshot(ws: WebSocket): void {
     this.snapshotSends += 1;
-    ws.send(JSON.stringify(this.gameState.getSnapshot(this.phase)));
+    ws.send(JSON.stringify({
+      ...this.gameState.getSnapshot(this.phase),
+      deploymentComplete: this.phase === "running" && this.deploymentRemainingSec <= 0,
+      deployTimeRemainingSec: this.deploymentRemainingSec,
+    }));
   }
 
   pauseSimulation(): void {
