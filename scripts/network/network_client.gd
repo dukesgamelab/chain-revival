@@ -51,6 +51,7 @@ signal target_sync_received(payload: Dictionary)
 signal combat_shots_received(payload: Dictionary)
 signal grenade_thrown_received(result: ActionResultClass)
 signal grenade_explode_received(payload: Dictionary)
+signal stun_recovered_received(payload: Dictionary)
 signal scenario_time_received(payload: Dictionary)
 signal vp_update_received(payload: Dictionary)
 signal deployment_ended_received
@@ -589,6 +590,8 @@ func _handle_message(message: Dictionary) -> void:
 			_on_grenade_thrown(message)
 		"grenade_explode":
 			grenade_explode_received.emit(message)
+		"stun_recovered":
+			stun_recovered_received.emit(message)
 		"scenario_time":
 			scenario_time_received.emit(message)
 		"vp_update":

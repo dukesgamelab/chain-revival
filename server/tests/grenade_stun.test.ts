@@ -30,3 +30,27 @@ test("accepted throws report the remaining grenade count and pending fuse", () =
   assert.equal(processGrenadeExplosions(state).explosions.length, 1);
   assert.equal(soldier.toSnapshot().grenadeExplodeAtMsec, 0);
 });
+
+test("authoritative stun expiry sends recovery once without a subsequent order", () => {
+  const match = new LocalMatch("ff_farm", { startDriver: false });
+  const messages: Array<Record<string, unknown>> = [];
+  const client = { OPEN: 1, readyState: 1, send: (raw: string) => messages.push(JSON.parse(raw)) };
+  match.attachClient("listener", client as never);
+  const state = match.gameState;
+  const soldier = state.getSoldier(1, 1)!;
+  soldier.positionState = 1;
+  soldier.movementMode = 2;
+  soldier.stunnedUntilMsec = 5000;
+  soldier.standOnStunRecovery = true;
+  assert.equal(soldier.toSnapshot().stunnedUntilMsec, 5000);
+  state.clock.advanceMsec(4950);
+  match.simulationTick(99, 50);
+  assert.equal(messages.some(msg => msg.type === "stun_recovered"), false);
+  state.clock.advanceMsec(50);
+  match.simulationTick(100, 50);
+  match.simulationTick(101, 50);
+  assert.deepEqual(messages.filter(msg => msg.type === "stun_recovered").map(msg => msg.soldiers), [
+    [{ teamId: 1, soldierId: 1, positionState: 0, movementMode: 0 }],
+  ]);
+  assert.equal(soldier.toSnapshot().stunnedUntilMsec, 0);
+});

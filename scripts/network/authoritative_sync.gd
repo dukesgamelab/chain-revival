@@ -122,6 +122,10 @@ static func apply_snapshot(game_state: GameStateClass, snapshot: Dictionary) -> 
 		if entry.has("stress"):
 			soldier.stress = float(entry.get("stress", 0.0))
 		_apply_grenade_state(soldier, entry)
+		if entry.has("stunnedUntilMsec") or entry.has("stunned_until_msec"):
+			soldier.stunned_until_msec = int(entry.get("stunnedUntilMsec", entry.get("stunned_until_msec")))
+		if entry.has("standOnStunRecovery") or entry.has("stand_on_stun_recovery"):
+			soldier.stand_on_stun_recovery = bool(entry.get("standOnStunRecovery", entry.get("stand_on_stun_recovery")))
 
 
 static func _apply_grenade_state(soldier: SoldierState, entry: Dictionary) -> void:
@@ -224,6 +228,8 @@ static func apply_grenade_explode(game_state: GameStateClass, payload: Dictionar
 		var soldier: SoldierState = game_state.get_soldier(team_id, soldier_id)
 		if soldier != null and not soldier.is_dead:
 			soldier.apply_grenade_stun(duration_sec)
+			if raw.has("stunnedUntilMsec"):
+				soldier.stunned_until_msec = int(raw.stunnedUntilMsec)
 
 	## Build a grenade result for presentation.
 	var grenade_result := CombatGrenadeResultClass.new() if _has_grenade_result_class() else null
@@ -254,6 +260,34 @@ static func apply_grenade_explode(game_state: GameStateClass, payload: Dictionar
 		for msg in payload.get("messages", []):
 			grenade_result.messages.append(str(msg))
 		result.grenade_explosions.append(grenade_result)
+	return result
+
+
+static func apply_stun_recovered(game_state: GameStateClass, payload: Dictionary) -> ActionResultClass:
+	apply_sim_time(payload)
+	var result := ActionResultClass.new()
+	result.success = true
+	if game_state == null:
+		return result
+	for raw in payload.get("soldiers", []):
+		if not raw is Dictionary:
+			continue
+		var team_id := int(raw.get("teamId", -1))
+		var soldier_id := int(raw.get("soldierId", -1))
+		var soldier: SoldierState = game_state.get_soldier(team_id, soldier_id)
+		if soldier == null or soldier.is_dead:
+			continue
+		var recovered_stance := int(raw.get("positionState", PositionStateClass.UP))
+		if soldier.position_state != recovered_stance:
+			result.stance_transition_orders.append({
+				"team_id": team_id, "soldier_id": soldier_id, "target_position_state": recovered_stance,
+			})
+		soldier.stunned_until_msec = 0
+		soldier.stand_on_stun_recovery = false
+		soldier.clear_pending_position()
+		soldier.position_state = recovered_stance
+		soldier.movement_mode = int(raw.get("movementMode", MovementMode.RUN))
+		result.refresh_views = true
 	return result
 
 

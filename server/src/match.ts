@@ -734,6 +734,12 @@ export class LocalMatch {
    * Does not broadcast the full GameState.
    */
   simulationTick(tickId: number, _tickMsec: number): void {
+    const recovered = recoverStunTick(this.gameState);
+    if (recovered.length > 0) {
+      this.broadcast({
+        type: "stun_recovered", matchId: this.matchId, simMsec: this.clock.getTicksMsec(), soldiers: recovered,
+      });
+    }
     const movement = processMovementTick(this.gameState);
     this.gameState.timers.pollDue(this.clock);
     if (movement.movementSteps.length > 0 || movement.movementCompletions.length > 0) {
@@ -828,9 +834,6 @@ export class LocalMatch {
         };
         this.broadcast(payload);
       }
-
-      // Recover from stun after expiry
-      recoverStunTick(this.gameState);
 
       // Scenario clock + victory point capture + end conditions
       const tickSec = 0.5; // COMBAT_SCAN_TICKS * 50ms

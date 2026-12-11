@@ -24,6 +24,7 @@ func _ready() -> void:
 	_test_snapshot_restores_facing_stance_mode()
 	_test_fire_control_and_target_both_replicas()
 	_test_authoritative_grenade_inventory()
+	_test_authoritative_stun_recovery()
 	print("")
 	print("Authoritative sync tests: %d passed, %d failed" % [_passed, _failed])
 	get_tree().quit(1 if _failed > 0 else 0)
@@ -252,3 +253,26 @@ func _test_authoritative_grenade_inventory() -> void:
 	})
 	_assert("grenade explosion clears only that thrower's in-flight flag", not soldier.has_pending_grenade()
 		and another.has_pending_grenade() and soldier.grenade_count == 2)
+
+
+func _test_authoritative_stun_recovery() -> void:
+	var game_state := _make_game_state()
+	var soldier: SoldierState = game_state.get_soldier(Team.USA, 1)
+	AuthoritativeSyncClass.apply_snapshot(game_state, {
+		"simMsec": 100, "soldiers": [{
+			"teamId": Team.USA, "soldierId": 1, "positionState": PositionStateClass.DOWN,
+			"movementMode": MovementModeClass.CRAWL, "stunnedUntilMsec": 6000,
+			"standOnStunRecovery": true,
+		}],
+	})
+	_assert("snapshot restores pending stun recovery", soldier.is_stunned() and soldier.stand_on_stun_recovery)
+	var result := AuthoritativeSyncClass.apply_stun_recovered(game_state, {
+		"simMsec": 6000, "soldiers": [{
+			"teamId": Team.USA, "soldierId": 1, "positionState": PositionStateClass.UP,
+			"movementMode": MovementModeClass.RUN,
+		}],
+	})
+	_assert("stun recovery clears lock and animates stand without an order",
+		not soldier.is_stunned() and not soldier.stand_on_stun_recovery
+		and soldier.movement_mode == MovementModeClass.RUN
+		and result.refresh_views and result.stance_transition_orders.size() == 1)

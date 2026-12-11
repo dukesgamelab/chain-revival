@@ -3363,6 +3363,8 @@ func _ensure_multiplayer_result_signals() -> void:
 		NetworkClient.grenade_thrown_received.connect(_on_network_grenade_thrown)
 	if not NetworkClient.grenade_explode_received.is_connected(_on_network_grenade_explode):
 		NetworkClient.grenade_explode_received.connect(_on_network_grenade_explode)
+	if not NetworkClient.stun_recovered_received.is_connected(_on_network_stun_recovered):
+		NetworkClient.stun_recovered_received.connect(_on_network_stun_recovered)
 	if not NetworkClient.scenario_time_received.is_connected(_on_network_scenario_time):
 		NetworkClient.scenario_time_received.connect(_on_network_scenario_time)
 	if not NetworkClient.vp_update_received.is_connected(_on_network_vp_update):
@@ -3488,6 +3490,12 @@ func _on_network_grenade_explode(payload: Dictionary) -> void:
 	_invalidate_fog_cache()
 	_refresh_enemy_spotting_visuals()
 	_refresh_command_bar()
+
+
+func _on_network_stun_recovered(payload: Dictionary) -> void:
+	if _game_state == null:
+		return
+	_present_action_result(AuthoritativeSyncClass.apply_stun_recovered(_game_state, payload))
 
 
 func _on_network_deployment_ended() -> void:

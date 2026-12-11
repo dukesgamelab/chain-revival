@@ -71,6 +71,8 @@ export interface SoldierSnapshot {
   deathSpriteFamily: string;
   stanceAtDeath: number;
   stress: number;
+  stunnedUntilMsec: number;
+  standOnStunRecovery: boolean;
   grenadeCount: number;
   grenadeExplodeAtMsec: number;
   pendingGrenadeTarget: Vec2i;

@@ -180,6 +180,7 @@ export class SoldierState {
     this.positionState = POSITION_DOWN;
     this.clearPendingPosition();
     this.stunnedUntilMsec = 0;
+    this.standOnStunRecovery = false;
     this.clearPath();
     this.endSustainedFire();
     this.resetFirePrep();
@@ -245,6 +246,8 @@ export class SoldierState {
       deathSpriteFamily: this.deathSpriteFamily,
       stanceAtDeath: this.stanceAtDeath,
       stress: this.stress,
+      stunnedUntilMsec: this.stunnedUntilMsec,
+      standOnStunRecovery: this.standOnStunRecovery,
       grenadeCount: this.grenadeCount,
       grenadeExplodeAtMsec: this.grenadeExplodeAtMsec,
       pendingGrenadeTarget: { ...this.pendingGrenadeTarget },
