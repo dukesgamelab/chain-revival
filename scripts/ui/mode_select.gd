@@ -34,6 +34,7 @@ var _update_progress_label: Label
 
 var _sign_in_label: Label
 var _online_solo_buttons: HBoxContainer
+var _guest_button: Button
 
 func _ready() -> void:
 	if JoinLink.duplicate_activation:
@@ -55,6 +56,7 @@ func _ready() -> void:
 		_apply_survival_playtest_menu()
 	_add_auth_ui()
 	_add_online_solo_buttons()
+	_add_guest_button()
 	_hide_dev_tools_unless_signed_in()
 	_add_lan_button()
 	_add_dev_guest_button()
@@ -95,19 +97,62 @@ func _add_online_solo_button(label_text: String, solo_mode: String, tooltip := "
 	_online_solo_buttons.add_child(button)
 
 
-func _on_online_solo_pressed(solo_mode: String) -> void:
-	if not SupabaseAuth.is_signed_in and not DevGuestScript.is_enabled():
+func _add_guest_button() -> void:
+	if BuildConfig.is_survival_playtest() or DevGuestScript.is_enabled():
+		return
+	var menu := _multiplayer_button.get_parent()
+	_guest_button = Button.new()
+	_guest_button.text = "Play as Guest"
+	_guest_button.custom_minimum_size.y = 44.0
+	_guest_button.add_theme_font_size_override("font_size", 20)
+	_guest_button.pressed.connect(_on_guest_pressed)
+	menu.add_child(_guest_button)
+	menu.move_child(_guest_button, _multiplayer_button.get_index() + 1)
+
+
+func _on_guest_pressed() -> void:
+	if SupabaseAuth.is_banned:
+		_show_ban_notice()
+		return
+	_set_buttons_enabled(false)
+	var error := await NetworkClient.ensure_guest_session()
+	_set_buttons_enabled(true)
+	if not error.is_empty():
+		_show_online_error(error)
+		return
+	var dialog := AcceptDialog.new()
+	dialog.title = "Play as Guest"
+	dialog.dialog_text = "Playing as %s. Scores and progress are not saved." % NetworkClient.guest_display_name
+	dialog.get_ok_button().text = "Close"
+	dialog.add_button("Survival", true, "survival")
+	dialog.add_button("1v1 vs AI", true, "bot_1v1")
+	add_child(dialog)
+	dialog.custom_action.connect(func(mode: String):
+		dialog.queue_free()
+		_on_online_solo_pressed(mode, true)
+	)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered()
+
+
+func _on_online_solo_pressed(solo_mode: String, as_guest := false) -> void:
+	if not as_guest and not SupabaseAuth.is_signed_in and not DevGuestScript.is_enabled():
 		get_tree().change_scene_to_file(AUTH_SCREEN_SCENE)
 		return
 	_set_buttons_enabled(false)
 	GameModeManager.set_mode(GameMode.LOCAL_MULTIPLAYER)
-	var error := await NetworkClient.start_solo_and_wait(solo_mode)
+	var error := await NetworkClient.start_solo_and_wait(solo_mode, as_guest)
 	if error.is_empty():
 		get_tree().change_scene_to_file(MAIN_SCENE)
 		return
 	NetworkClient.disconnect_from_server()
 	GameModeManager.set_mode(GameMode.OFFLINE_DEV)
 	_set_buttons_enabled(true)
+	_show_online_error(error)
+
+
+func _show_online_error(error: String) -> void:
 	var dialog := AcceptDialog.new()
 	dialog.title = "Online match unavailable"
 	dialog.dialog_text = error
@@ -888,6 +933,8 @@ func _on_asset_anim_editor_pressed() -> void:
 func _set_buttons_enabled(enabled: bool) -> void:
 	_single_player_button.disabled = not enabled
 	_multiplayer_button.disabled = not enabled
+	if _guest_button != null:
+		_guest_button.disabled = not enabled
 	_offline_quick_button.disabled = not enabled
 	_offline_quick_ai_button.disabled = not enabled
 	_survival_mode_button.disabled = not enabled

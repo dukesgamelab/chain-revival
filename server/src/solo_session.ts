@@ -6,6 +6,7 @@ import {
   LocalMatch, parseFaceIntent, parseFireAtIntent, parseFireControlIntent, parseGrenadeIntent,
   parseMoveIntent, parsePositionIntent,
 } from "./match";
+import { guestSessions } from "./guest_sessions";
 import { onlineModeEvents } from "./online_mode_events";
 import { getUserId } from "./supabase_auth";
 import { getPlayerFlags } from "./supabase_client";
@@ -48,7 +49,14 @@ export class SoloSession {
     let userId: string | null = null;
     let playerKey: string;
     const guestId = typeof hello.devGuestId === "string" ? hello.devGuestId : "";
-    if (guestId) {
+    if ("guestToken" in hello) {
+      const guest = !hello.authToken && !guestId && guestSessions.verify(hello.guestToken);
+      if (!guest) {
+        this.reject("Your guest session is unavailable. Return to the menu and try again.");
+        return;
+      }
+      playerKey = guest.id;
+    } else if (guestId) {
       if (!devGuestsAllowed() || !isValidDevGuestId(guestId) || hello.authToken) {
         this.reject("Dev guests are not available for this session.");
         return;

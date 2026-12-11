@@ -18,6 +18,10 @@ var match_length_sec: int = 0
 var is_regimental: bool = false
 var solo_mode: String = ""
 var _solo_rejection: String = ""
+var guest_display_name := ""
+var _guest_token := ""
+var _using_guest := false
+var _guest_endpoint := ""
 const CLIENT_NAME := "Godot Client"
 const DevGuestScript := preload("res://scripts/network/dev_guest.gd")
 const DEFAULT_CONNECT_TIMEOUT_SEC := 5.0
@@ -121,7 +125,15 @@ static func select_match_endpoint(
 	return ONLINE_SERVER_URL
 
 
+func guest_match_endpoint() -> String:
+	return select_match_endpoint(
+		server_url, server_url_overridden, true, OS.has_feature("editor"), false,
+	)
+
+
 func _match_endpoint() -> String:
+	if _using_guest:
+		return guest_match_endpoint()
 	return select_match_endpoint(
 		server_url, server_url_overridden, not solo_mode.is_empty(), OS.has_feature("editor"), DevGuestScript.is_enabled(),
 	)
@@ -180,8 +192,52 @@ func connect_and_wait(timeout_sec: float = DEFAULT_CONNECT_TIMEOUT_SEC) -> bool:
 	return false
 
 
-func start_solo_and_wait(mode: String) -> String:
+## Only stored in this process. A fresh launch cannot resume a guest identity.
+func ensure_guest_session() -> String:
+	var endpoint := guest_match_endpoint()
+	if not _guest_token.is_empty() and _guest_endpoint == endpoint:
+		return ""
+	var peer := WebSocketPeer.new()
+	if peer.connect_to_url(endpoint) != OK:
+		return "Could not reach the online server."
+	var sent := false
+	var deadline := Time.get_ticks_msec() + 5000
+	while Time.get_ticks_msec() < deadline:
+		peer.poll()
+		if peer.get_ready_state() == WebSocketPeer.STATE_OPEN and not sent:
+			peer.send_text(JSON.stringify({"type": "guest_session"}))
+			sent = true
+		while peer.get_available_packet_count() > 0:
+			var response: Variant = _parse_json_object(peer.get_packet().get_string_from_utf8())
+			if not response is Dictionary:
+				continue
+			match str(response.get("type", "")):
+				"guest_session":
+					var token := str(response.get("token", ""))
+					var display := str(response.get("name", ""))
+					if token.length() == 64 and display.begins_with("Guest-"):
+						_guest_token = token
+						_guest_endpoint = endpoint
+						guest_display_name = display
+						peer.close()
+						return ""
+				"guest_rejected":
+					peer.close()
+					return str(response.get("reason", "Guest play is unavailable."))
+		if peer.get_ready_state() == WebSocketPeer.STATE_CLOSED:
+			break
+		await get_tree().process_frame
+	peer.close()
+	return "Guest play is unavailable on this server."
+
+
+func start_solo_and_wait(mode: String, as_guest := false) -> String:
 	disconnect_from_server()
+	if as_guest:
+		var error := await ensure_guest_session()
+		if not error.is_empty():
+			return error
+		_using_guest = true
 	solo_mode = mode
 	var endpoint := _match_endpoint()
 	if not await connect_and_wait():
@@ -412,6 +468,7 @@ func disconnect_from_server() -> void:
 	_reconnecting = false
 	_reconnect_attempts = 0
 	solo_mode = ""
+	_using_guest = false
 	_solo_rejection = ""
 	_reset_socket()
 	PlayerSides.clear()
@@ -505,7 +562,9 @@ func _send_hello() -> void:
 	var hello := {"type": "hello", "clientName": CLIENT_NAME}
 	# Dev guests never send the shared Supabase session. Each process has its
 	# own temporary id, so two windows on one PC are different players.
-	if DevGuestScript.is_enabled():
+	if _using_guest:
+		hello["guestToken"] = _guest_token
+	elif DevGuestScript.is_enabled():
 		hello["clientName"] = DevGuestScript.display_name
 		hello["devGuestId"] = DevGuestScript.player_id
 	elif SupabaseAuth.is_signed_in and not SupabaseAuth.access_token.is_empty():
@@ -586,6 +645,9 @@ func _handle_message(message: Dictionary) -> void:
 			_on_side_denied(str(message.get("reason", "Side denied")))
 		"solo_rejected":
 			_solo_rejection = str(message.get("reason", "Could not start solo match."))
+			if _using_guest and _solo_rejection.begins_with("Your guest session"):
+				_guest_token = ""
+				guest_display_name = ""
 		"match_ready":
 			match_ready_received = true
 			match_ready.emit()
