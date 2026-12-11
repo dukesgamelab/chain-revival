@@ -2,10 +2,8 @@ import type { WebSocket } from "ws";
 import { randomUUID } from "node:crypto";
 import { PLAN_ATTACK_CENTER, PLAN_DEFEND } from "./ai_plan";
 import { devGuestsAllowed, isValidDevGuestId } from "./dev_lobby";
-import {
-  LocalMatch, parseFaceIntent, parseFireAtIntent, parseFireControlIntent, parseGrenadeIntent,
-  parseMoveIntent, parsePositionIntent,
-} from "./match";
+import { LocalMatch } from "./match";
+import { handlePrivateMatchCommand } from "./private_match_commands";
 import { guestSessions } from "./guest_sessions";
 import { onlineModeEvents } from "./online_mode_events";
 import { getUserId } from "./supabase_auth";
@@ -138,39 +136,7 @@ export class SoloSession {
       this.send({ type: "pong", serverTime: Date.now(), echoTimestamp: message.echoTimestamp });
       return;
     }
-    if (message.matchId !== match.matchId) return;
-    switch (message.type) {
-      case "move_command": {
-        const intent = parseMoveIntent(message);
-        if (intent) match.handleMove(this.clientId, intent);
-        break;
-      }
-      case "face_command": {
-        const intent = parseFaceIntent(message);
-        if (intent) match.handleFace(this.clientId, intent);
-        break;
-      }
-      case "position_command": {
-        const intent = parsePositionIntent(message);
-        if (intent) match.handlePosition(this.clientId, intent);
-        break;
-      }
-      case "fire_control_command": {
-        const intent = parseFireControlIntent(message);
-        if (intent) match.handleFireControl(this.clientId, intent);
-        break;
-      }
-      case "fire_at_command": {
-        const intent = parseFireAtIntent(message);
-        if (intent) match.handleFireAt(this.clientId, intent);
-        break;
-      }
-      case "grenade_command": {
-        const intent = parseGrenadeIntent(message);
-        if (intent) match.handleGrenade(this.clientId, intent);
-        break;
-      }
-    }
+    handlePrivateMatchCommand(match, this.clientId, message);
   }
 
   dispose(): void {

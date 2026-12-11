@@ -126,14 +126,93 @@ func _on_guest_pressed() -> void:
 	dialog.get_ok_button().text = "Close"
 	dialog.add_button("Survival", true, "survival")
 	dialog.add_button("1v1 vs AI", true, "bot_1v1")
+	dialog.add_button("Multiplayer", true, "multiplayer")
 	add_child(dialog)
 	dialog.custom_action.connect(func(mode: String):
 		dialog.queue_free()
-		_on_online_solo_pressed(mode, true)
+		if mode == "multiplayer":
+			_show_guest_multiplayer()
+		else:
+			_on_online_solo_pressed(mode, true)
 	)
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered()
+
+
+func _show_guest_multiplayer() -> void:
+	var dialog := AcceptDialog.new()
+	dialog.title = "Guest Multiplayer"
+	dialog.dialog_text = "Unranked Farm Fight 1v1. Host to get an invite code, or enter a friend's code."
+	dialog.get_ok_button().text = "Close"
+	var code_input := LineEdit.new()
+	code_input.placeholder_text = "Invite code"
+	code_input.max_length = 16
+	dialog.add_child(code_input)
+	dialog.add_button("Host", true, "host")
+	dialog.add_button("Join", true, "join")
+	add_child(dialog)
+	dialog.custom_action.connect(func(action: String):
+		var code := code_input.text.strip_edges().to_upper()
+		if action == "join":
+			var format := RegEx.new()
+			format.compile("^[0-9A-F]{16}$")
+			if format.search(code) == null:
+				dialog.dialog_text = "Enter the full 16-character invite code."
+				return
+		dialog.queue_free()
+		_open_guest_room("host" if action == "host" else code)
+	)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered()
+
+
+func _open_guest_room(room_request: String) -> void:
+	_set_buttons_enabled(false)
+	GameModeManager.set_mode(GameMode.LOCAL_MULTIPLAYER)
+	var error := await NetworkClient.connect_guest_room(room_request)
+	if not error.is_empty():
+		_finish_guest_room_wait(error)
+		return
+	var dialog := AcceptDialog.new()
+	dialog.title = "Unranked Guest Room"
+	dialog.dialog_text = "Waiting for your opponent. Share this invite code:"
+	dialog.get_ok_button().text = "Cancel"
+	var code_box := LineEdit.new()
+	code_box.text = NetworkClient.guest_room_code
+	code_box.editable = false
+	dialog.add_child(code_box)
+	dialog.add_button("Copy Code", true, "copy")
+	add_child(dialog)
+	dialog.custom_action.connect(func(_action: String): DisplayServer.clipboard_set(code_box.text))
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered()
+	while is_instance_valid(dialog) and not dialog.is_queued_for_deletion():
+		if not NetworkClient.guest_room_error.is_empty():
+			error = NetworkClient.guest_room_error
+			break
+		if not NetworkClient.is_connected_to_server():
+			error = "Lost connection to the guest room."
+			break
+		if NetworkClient.match_ready_received and not NetworkClient.last_snapshot.is_empty():
+			dialog.queue_free()
+			get_tree().call_deferred("change_scene_to_file", MAIN_SCENE)
+			return
+		await get_tree().process_frame
+	if is_instance_valid(dialog):
+		dialog.queue_free()
+	_finish_guest_room_wait(error)
+
+
+func _finish_guest_room_wait(error: String) -> void:
+	NetworkClient.send_leave_match()
+	NetworkClient.disconnect_from_server()
+	GameModeManager.set_mode(GameMode.OFFLINE_DEV)
+	_set_buttons_enabled(true)
+	if not error.is_empty():
+		_show_online_error(error)
 
 
 func _on_online_solo_pressed(solo_mode: String, as_guest := false) -> void:

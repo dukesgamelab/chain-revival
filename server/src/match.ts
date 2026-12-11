@@ -126,6 +126,7 @@ export interface MatchOptions {
   singlePlayerTeam?: number;
   matchId?: string;
   survival?: boolean;
+  unranked?: boolean;
 }
 
 const DIAG_INTERVAL_MSEC = 5000;
@@ -140,6 +141,7 @@ export class LocalMatch {
   readonly matchId: string;
   private readonly singlePlayerTeam: number | null;
   private readonly survival: boolean;
+  private readonly unranked: boolean;
   readonly dbMatchId: string;
   readonly gameState: GameState;
   private readonly clients = new Map<string, MatchClient>();
@@ -174,6 +176,7 @@ export class LocalMatch {
     this.matchId = options.matchId ?? MATCH_ID;
     this.singlePlayerTeam = options.singlePlayerTeam ?? null;
     this.survival = options.survival === true;
+    this.unranked = options.unranked === true || this.singlePlayerTeam !== null;
     const map = MapData.loadFromRepo(mapId);
     this.gameState = new GameState(map, options.scenarioTimeSec, this.matchId);
     this.replay.captureInitialState(this.gameState);
@@ -370,8 +373,8 @@ export class LocalMatch {
     const usaTerrainPts = this.gameState.scenario.terrainPoints[1] ?? 0;
     const germanyTerrainPts = this.gameState.scenario.terrainPoints[2] ?? 0;
 
-    const usaPPEarned = calculatePP(usaWon, isDraw, usaKills, usaTerrainPts);
-    const germanyPPEarned = calculatePP(germanyWon, isDraw, germanyKills, germanyTerrainPts);
+    const usaPPEarned = this.unranked ? 0 : calculatePP(usaWon, isDraw, usaKills, usaTerrainPts);
+    const germanyPPEarned = this.unranked ? 0 : calculatePP(germanyWon, isDraw, germanyKills, germanyTerrainPts);
 
     this.broadcast({
       type: "match_ended",
@@ -881,9 +884,9 @@ export class LocalMatch {
         const germanyWon = winner === WINNER_GERMANY;
 
         // Private play is not ranked. Score the initial Survival wave on the server.
-        const usaPPEarned = this.singlePlayerTeam === null
+        const usaPPEarned = !this.unranked
           ? calculatePP(usaWon, isDraw, usaKills, usaTerrainPts) : 0;
-        const germanyPPEarned = this.singlePlayerTeam === null
+        const germanyPPEarned = !this.unranked
           ? calculatePP(germanyWon, isDraw, germanyKills, germanyTerrainPts) : 0;
         const survivalResult = this.survival ? {
           survivalScore: Math.max(0, totalPoints(this.gameState.scenario, TEAM_USA)),

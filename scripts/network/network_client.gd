@@ -22,6 +22,9 @@ var guest_display_name := ""
 var _guest_token := ""
 var _using_guest := false
 var _guest_endpoint := ""
+var _guest_room_request := ""
+var guest_room_code := ""
+var guest_room_error := ""
 const CLIENT_NAME := "Godot Client"
 const DevGuestScript := preload("res://scripts/network/dev_guest.gd")
 const DEFAULT_CONNECT_TIMEOUT_SEC := 5.0
@@ -229,6 +232,31 @@ func ensure_guest_session() -> String:
 		await get_tree().process_frame
 	peer.close()
 	return "Guest play is unavailable on this server."
+
+
+func is_guest_match() -> bool:
+	return _using_guest
+
+
+func connect_guest_room(room_request: String) -> String:
+	disconnect_from_server()
+	var error := await ensure_guest_session()
+	if not error.is_empty():
+		return error
+	_using_guest = true
+	_guest_room_request = room_request
+	if not await connect_and_wait():
+		return guest_room_error if not guest_room_error.is_empty() else "Could not connect to the guest room."
+	var deadline := Time.get_ticks_msec() + 5000
+	while Time.get_ticks_msec() < deadline:
+		if not guest_room_error.is_empty():
+			return guest_room_error
+		if not guest_room_code.is_empty():
+			return ""
+		if not _connected:
+			break
+		await get_tree().process_frame
+	return "The server did not open the guest room."
 
 
 func start_solo_and_wait(mode: String, as_guest := false) -> String:
@@ -469,6 +497,9 @@ func disconnect_from_server() -> void:
 	_reconnect_attempts = 0
 	solo_mode = ""
 	_using_guest = false
+	_guest_room_request = ""
+	guest_room_code = ""
+	guest_room_error = ""
 	_solo_rejection = ""
 	_reset_socket()
 	PlayerSides.clear()
@@ -577,6 +608,10 @@ func _send_hello() -> void:
 		hello["soloMode"] = solo_mode
 		send_json(hello)
 		return
+	if not _guest_room_request.is_empty():
+		hello["guestRoom"] = _guest_room_request
+		send_json(hello)
+		return
 	if not selected_map_id.is_empty():
 		hello["mapId"] = selected_map_id
 	if selected_team_size > 1:
@@ -646,6 +681,13 @@ func _handle_message(message: Dictionary) -> void:
 		"solo_rejected":
 			_solo_rejection = str(message.get("reason", "Could not start solo match."))
 			if _using_guest and _solo_rejection.begins_with("Your guest session"):
+				_guest_token = ""
+				guest_display_name = ""
+		"guest_room":
+			guest_room_code = str(message.get("code", ""))
+		"guest_rejected":
+			guest_room_error = str(message.get("reason", "Guest room unavailable."))
+			if guest_room_error.begins_with("Your guest session"):
 				_guest_token = ""
 				guest_display_name = ""
 		"match_ready":

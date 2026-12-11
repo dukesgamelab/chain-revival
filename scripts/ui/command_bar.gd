@@ -649,6 +649,12 @@ func _setup_chat_panel() -> void:
 
 ## Call from main.gd after match ID and team assignment are confirmed.
 func start_chat_channel() -> void:
+	if NetworkClient.is_guest_match():
+		var input := %ChatInput as LineEdit
+		input.editable = false
+		input.placeholder_text = "Chat is unavailable in guest play"
+		(%ChatDefaultButton as Button).disabled = true
+		return
 	var mid := NetworkClient.match_id
 	if mid.is_empty():
 		mid = _generate_session_id()
@@ -692,6 +698,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _on_chat_input_submitted(_text: String = "") -> void:
+	if NetworkClient.is_guest_match():
+		return
 	var chat_input := %ChatInput as LineEdit
 	if chat_input == null:
 		return

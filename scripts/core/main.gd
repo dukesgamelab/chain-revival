@@ -1707,7 +1707,7 @@ func _on_mission_debrief_finished() -> void:
 		return
 	## Return to lobby if this was an online multiplayer match.
 	if GameModeManager.is_local_multiplayer():
-		var return_scene := "res://scenes/lobby_browser.tscn" if NetworkClient.solo_mode.is_empty() else "res://scenes/mode_select.tscn"
+		var return_scene := "res://scenes/mode_select.tscn" if NetworkClient.is_guest_match() or not NetworkClient.solo_mode.is_empty() else "res://scenes/lobby_browser.tscn"
 		NetworkClient.disconnect_from_server()
 		get_tree().call_deferred("change_scene_to_file", return_scene)
 		return
@@ -3511,7 +3511,7 @@ func _on_network_scenario_time(payload: Dictionary) -> void:
 		return
 	if not _game_state.scenario_ended:
 		_track_pause_server_status(payload)
-	if NetworkClient.solo_mode.is_empty():
+	if NetworkClient.solo_mode.is_empty() and not NetworkClient.is_guest_match():
 		RejoinStoreClass.touch()
 	_game_state.scenario_time_remaining_sec = float(payload.get("timeRemainingSec", 0.0))
 	if payload.has("usaKillPoints"):
@@ -3649,7 +3649,7 @@ func _on_reconnect_started() -> void:
 func _on_reconnect_failed() -> void:
 	_stop_reconnect_countdown()
 	var solo_disconnected := not NetworkClient.solo_mode.is_empty()
-	var return_scene := "res://scenes/mode_select.tscn" if solo_disconnected else "res://scenes/lobby_browser.tscn"
+	var return_scene := "res://scenes/mode_select.tscn" if solo_disconnected or NetworkClient.is_guest_match() else "res://scenes/lobby_browser.tscn"
 	GameLog.log_system("[Main] Solo connection lost — returning to menu." if solo_disconnected else "[Main] Reconnect failed — returning to lobby.")
 	NetworkClient.disconnect_from_server()
 	if _command_bar != null:

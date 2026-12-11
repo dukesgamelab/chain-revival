@@ -17,6 +17,7 @@ import {
 } from "./match";
 import { getUserId } from "./supabase_auth";
 import { guestSessions, GUEST_PLAY_ENABLED } from "./guest_sessions";
+import { enterGuestRoom, type GuestRoom } from "./guest_rooms";
 import { SoloSession } from "./solo_session";
 import {
   type ClientRecord,
@@ -970,9 +971,11 @@ wss.on("connection", (ws: WebSocket, request) => {
   const clientId = randomUUID();
   let soloSession: SoloSession | null = null;
   let humanRegistered = false;
+  let guestRoom: GuestRoom | null = null;
   console.log("Client connected (%s)", clientId);
 
   ws.on("message", (data: RawData) => {
+    if (ws.readyState !== ws.OPEN) return;
     const raw = data.toString();
     if (humanRegistered) {
       void handleMessage(ws, clientId, raw);
@@ -980,6 +983,10 @@ wss.on("connection", (ws: WebSocket, request) => {
     }
     const message = safeParseJson(raw);
     if (!message) return;
+    if (guestRoom) {
+      guestRoom.handle(clientId, message);
+      return;
+    }
     if (soloSession) {
       soloSession.handle(message);
       return;
@@ -990,6 +997,10 @@ wss.on("connection", (ws: WebSocket, request) => {
       else sendJson(ws, { type: "guest_rejected", reason: GUEST_PLAY_ENABLED
         ? "Guest sign-in is busy. Try again later." : "Guest play is not enabled on this server." });
       ws.close(1000, "Guest session request complete");
+      return;
+    }
+    if (message.type === "hello" && "guestRoom" in message) {
+      guestRoom = enterGuestRoom(ws, clientId, message);
       return;
     }
     if (message.type === "hello" && "soloMode" in message) {
@@ -1010,6 +1021,7 @@ wss.on("connection", (ws: WebSocket, request) => {
   });
 
   ws.on("close", () => {
+    if (guestRoom) { guestRoom.leave(clientId); return; }
     if (soloSession) {
       soloSession.dispose();
       return;
