@@ -2199,22 +2199,28 @@ func _toggle_pause_menu() -> void:
 		_refresh_pause_server_status()
 		_pause_menu.popup_centered()
 		return
+	var online := GameModeManager.is_local_multiplayer()
 	var dlg := AcceptDialog.new()
-	dlg.title = "Paused"
-	dlg.ok_button_text = "Resume"
+	dlg.title = "Online Match Menu" if online else "Paused"
+	dlg.ok_button_text = "Back to Match" if online else "Resume"
 	dlg.min_size = Vector2(280, 145)
 	CocUiTheme.apply_to(dlg)
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 12)
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	dlg.add_child(vbox)
+	if online:
+		var live_notice := Label.new()
+		live_notice.text = "The match continues while this menu is open."
+		live_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		vbox.add_child(live_notice)
 	_pause_server_status = Label.new()
 	_pause_server_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pause_server_status.add_theme_font_size_override("font_size", 12)
 	vbox.add_child(_pause_server_status)
 	_refresh_pause_server_status()
 	var quit_btn := Button.new()
-	quit_btn.text = "Quit to Menu"
+	quit_btn.text = "Leave Match" if online else "Quit to Menu"
 	quit_btn.add_theme_font_size_override("font_size", 11)
 	quit_btn.pressed.connect(func():
 		dlg.hide()
