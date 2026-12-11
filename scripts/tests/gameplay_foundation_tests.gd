@@ -77,6 +77,7 @@ func _ready() -> void:
 	_test_build_config_editor_is_development()
 	_test_dev_guest_id_shape()
 	_test_update_version_order()
+	_test_online_solo_endpoint()
 	if OS.get_name() == "Windows":
 		_test_updater_swap_replaces_exe_and_pck()
 		_test_updater_failed_copy_keeps_install()
@@ -2772,6 +2773,22 @@ func _test_stress_band_labels() -> void:
 	_assert("Suppressed label", StressLabels.state_label(30.0) == "Suppressed")
 	_assert("Pinned label", StressLabels.state_label(50.0) == "Pinned")
 	_assert("Panicked label", StressLabels.state_label(80.0) == "Panicked")
+
+
+func _test_online_solo_endpoint() -> void:
+	var client := preload("res://scripts/network/network_client.gd")
+	var explicit := "ws://127.0.0.1:43117"
+	var lobby := "wss://stale-lobby.example"
+	_assert("editor solo play ignores a stale multiplayer lobby and uses localhost",
+		client.select_match_endpoint(lobby, false, true, true, false) == client.DEFAULT_SERVER_URL)
+	_assert("packaged solo play defaults to Fly",
+		client.select_match_endpoint(lobby, false, true, false, false) == client.ONLINE_SERVER_URL)
+	_assert("solo play honors an explicit server override",
+		client.select_match_endpoint(explicit, true, true, true, false) == explicit)
+	_assert("dev guest solo sessions default to localhost",
+		client.select_match_endpoint(lobby, false, true, false, true) == client.DEFAULT_SERVER_URL)
+	_assert("human multiplayer keeps its chosen lobby endpoint",
+		client.select_match_endpoint(lobby, false, false, true, false) == lobby)
 
 
 func _test_update_version_order() -> void:

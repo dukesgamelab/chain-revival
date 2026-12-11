@@ -3,7 +3,7 @@ extends Node
 ##
 ## Godot does NOT start the Node server. Run it manually first:
 ##   cd server && npm run dev
-## Then choose Multiplayer — this client connects to ws://localhost:3000.
+## Online solo modes launched in the editor connect to ws://127.0.0.1:3000.
 
 ## Default server URL. Override with --server=ws://192.168.x.x:3000 on the command line.
 const DEFAULT_SERVER_URL := "ws://127.0.0.1:3000"
@@ -109,6 +109,24 @@ func _ready() -> void:
 				break
 
 
+## Solo play launched from the editor uses the local Node server, independent
+## of whichever lobby address the human multiplayer browser last used.
+static func select_match_endpoint(
+	configured_url: String, has_override: bool, is_solo: bool, is_editor: bool, is_dev_guest: bool,
+) -> String:
+	if has_override or not is_solo:
+		return configured_url
+	if is_editor or is_dev_guest:
+		return DEFAULT_SERVER_URL
+	return ONLINE_SERVER_URL
+
+
+func _match_endpoint() -> String:
+	return select_match_endpoint(
+		server_url, server_url_overridden, not solo_mode.is_empty(), OS.has_feature("editor"), DevGuestScript.is_enabled(),
+	)
+
+
 func connect_for_local_multiplayer() -> void:
 	if not GameModeManager.is_local_multiplayer():
 		GameLog.log_system("[NetworkClient] Skipped — not in LOCAL_MULTIPLAYER mode.")
@@ -119,9 +137,7 @@ func connect_for_local_multiplayer() -> void:
 	_connect_failed = false
 	_connecting = true
 	_emit_status()
-	var endpoint := server_url
-	if not solo_mode.is_empty() and not server_url_overridden and not DevGuestScript.is_enabled():
-		endpoint = ONLINE_SERVER_URL
+	var endpoint := _match_endpoint()
 	var tls_opts: TLSOptions = null
 	if endpoint.begins_with("wss://"):
 		tls_opts = TLSOptions.client()
@@ -159,7 +175,7 @@ func connect_and_wait(timeout_sec: float = DEFAULT_CONNECT_TIMEOUT_SEC) -> bool:
 
 	_reset_socket()
 	GameLog.log_system(
-		"[NetworkClient] Connection failed — start the server first: cd server && npm run dev"
+		"[NetworkClient] Connection failed at %s." % _match_endpoint()
 	)
 	return false
 
@@ -167,8 +183,11 @@ func connect_and_wait(timeout_sec: float = DEFAULT_CONNECT_TIMEOUT_SEC) -> bool:
 func start_solo_and_wait(mode: String) -> String:
 	disconnect_from_server()
 	solo_mode = mode
+	var endpoint := _match_endpoint()
 	if not await connect_and_wait():
-		return "Could not connect to the game server."
+		if endpoint == DEFAULT_SERVER_URL:
+			return "Could not connect to %s. Run npm run dev from the server folder, then try again." % endpoint
+		return "Could not connect to the match server at %s." % endpoint
 	var deadline := Time.get_ticks_msec() + int(DEFAULT_SNAPSHOT_TIMEOUT_SEC * 1000.0)
 	while Time.get_ticks_msec() < deadline:
 		if not _solo_rejection.is_empty():
@@ -178,7 +197,9 @@ func start_solo_and_wait(mode: String) -> String:
 		if match_ready_received and PlayerSides.has_assignment() and not last_snapshot.is_empty():
 			return ""
 		await get_tree().process_frame
-	return "The server did not start the solo match. It may need an update."
+	if endpoint == DEFAULT_SERVER_URL:
+		return "The local server did not start the solo match. Pull the latest branch and restart Node."
+	return "The server at %s did not start the solo match. It may need an update." % endpoint
 
 
 func request_side_and_wait(
@@ -474,7 +495,7 @@ func _on_disconnected() -> void:
 	elif was_connecting:
 		_connect_failed = true
 		GameLog.log_system(
-			"[NetworkClient] Could not reach server at %s — is it running?" % server_url
+			"[NetworkClient] Could not reach server at %s — is it running?" % _match_endpoint()
 		)
 	_emit_status()
 	connection_changed.emit(false)
