@@ -725,7 +725,8 @@ export class LocalMatch {
       return;
     }
     const result = executeGrenade(this.gameState, intent, client.teamId);
-    this.broadcast(result);
+    if (result.success) this.broadcast(result);
+    else this.sendTo(clientId, result);
   }
 
   /**

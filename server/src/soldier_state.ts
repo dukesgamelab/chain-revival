@@ -246,6 +246,8 @@ export class SoldierState {
       stanceAtDeath: this.stanceAtDeath,
       stress: this.stress,
       grenadeCount: this.grenadeCount,
+      grenadeExplodeAtMsec: this.grenadeExplodeAtMsec,
+      pendingGrenadeTarget: { ...this.pendingGrenadeTarget },
     };
   }
 }

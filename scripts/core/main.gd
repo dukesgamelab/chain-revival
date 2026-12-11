@@ -3178,7 +3178,8 @@ func _apply_grenade_command(target_cell: Vector2i) -> void:
 	if GameModeManager.is_local_multiplayer():
 		_ensure_multiplayer_result_signals()
 		var net_result: ActionResultClass = await NetworkClient.submit_grenade_and_wait(cmd)
-		_on_network_grenade_thrown_result(net_result)
+		if not net_result.success:
+			_on_network_grenade_thrown_result(net_result)
 		return
 
 	var result: ActionResultClass = CommandRouter.submit_command(
@@ -3192,6 +3193,7 @@ func _apply_grenade_command(target_cell: Vector2i) -> void:
 
 
 func _apply_squad_grenade_command(target_cell: Vector2i) -> void:
+	var online := GameModeManager.is_local_multiplayer()
 	var thrown := 0
 	var last_result: ActionResultClass = null
 	var fireteam: Fireteam = _control_fireteam()
@@ -3213,7 +3215,7 @@ func _apply_squad_grenade_command(target_cell: Vector2i) -> void:
 		cmd.soldier_id = soldier_state.soldier_id
 		cmd.target_cell = target_cell
 		var result: ActionResultClass
-		if GameModeManager.is_local_multiplayer():
+		if online:
 			_ensure_multiplayer_result_signals()
 			result = await NetworkClient.submit_grenade_and_wait(cmd)
 		else:
@@ -3225,6 +3227,8 @@ func _apply_squad_grenade_command(target_cell: Vector2i) -> void:
 		last_result = result
 		if result.success:
 			thrown += 1
+			if online:
+				continue
 			## Play each thrower anim even when only the last ActionResult is presented.
 			for order in result.throw_orders:
 				var throw_view: Soldier = _get_view(int(order.team_id), int(order.soldier_id))
@@ -3234,7 +3238,7 @@ func _apply_squad_grenade_command(target_cell: Vector2i) -> void:
 						soldier_state.facing_direction,
 					)
 	if thrown > 0:
-		if last_result != null:
+		if last_result != null and not online:
 			## Avoid replaying throw anims already started above.
 			last_result.throw_orders.clear()
 			_present_action_result(last_result)
@@ -3458,6 +3462,7 @@ func _on_network_grenade_thrown_result(result: ActionResultClass) -> void:
 		if result != null and not result.status_message.is_empty():
 			_command_bar.show_status(result.status_message)
 		return
+	AuthoritativeSyncClass.apply_grenade_throw(_game_state, result)
 	for update in result.face_updates:
 		var soldier: SoldierState = _game_state.get_soldier(
 			int(update.get("team_id", -1)), int(update.get("soldier_id", -1))

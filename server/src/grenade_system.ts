@@ -76,6 +76,7 @@ export interface GrenadeThrownPayload {
   throwerId: number;
   targetCell: Vec2i;
   grenadeCount: number;
+  grenadeExplodeAtMsec?: number;
   facing: Vec2i;
   movementHalt?: Vec2i;
 }
@@ -187,6 +188,7 @@ export function executeGrenade(
   result.success = true;
   result.statusMessage = "Grenade thrown.";
   result.grenadeCount = soldier.grenadeCount;
+  result.grenadeExplodeAtMsec = soldier.grenadeExplodeAtMsec;
   result.facing = { ...soldier.facing };
   result.targetCell = { ...targetCell };
   return result;

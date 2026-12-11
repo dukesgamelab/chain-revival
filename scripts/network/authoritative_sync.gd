@@ -121,10 +121,32 @@ static func apply_snapshot(game_state: GameStateClass, snapshot: Dictionary) -> 
 			)
 		if entry.has("stress"):
 			soldier.stress = float(entry.get("stress", 0.0))
-		if entry.has("grenadeCount") or entry.has("grenade_count"):
-			soldier.grenade_count = int(
-				entry.get("grenadeCount", entry.get("grenade_count", soldier.grenade_count))
-			)
+		_apply_grenade_state(soldier, entry)
+
+
+static func _apply_grenade_state(soldier: SoldierState, entry: Dictionary) -> void:
+	if entry.has("grenadeCount") or entry.has("grenade_count"):
+		soldier.grenade_count = int(entry.get("grenadeCount", entry.get("grenade_count")))
+	if entry.has("grenadeExplodeAtMsec") or entry.has("grenade_explode_at_msec"):
+		var fuse := int(entry.get("grenadeExplodeAtMsec", entry.get("grenade_explode_at_msec")))
+		if fuse <= 0:
+			soldier.clear_pending_grenade()
+		else:
+			soldier.grenade_explode_at_msec = fuse
+			soldier.pending_grenade_target = _cell(entry.get(
+				"pendingGrenadeTarget", entry.get("targetCell", entry.get("target_cell", {}))
+			))
+
+
+static func apply_grenade_throw(game_state: GameStateClass, result: ActionResultClass) -> void:
+	if game_state == null or not result.success:
+		return
+	for order in result.throw_orders:
+		var soldier: SoldierState = game_state.get_soldier(int(order.team_id), int(order.soldier_id))
+		if soldier != null:
+			_apply_grenade_state(soldier, order)
+			soldier.end_sustained_fire()
+			soldier.reset_fire_prep()
 
 
 static func apply_combat_shots(game_state: GameStateClass, payload: Dictionary) -> ActionResultClass:
@@ -174,6 +196,12 @@ static func apply_grenade_explode(game_state: GameStateClass, payload: Dictionar
 	result.refresh_views = true
 
 	var explosion_cell := _cell(payload.get("explosionCell", payload.get("explosion_cell", {})))
+	var thrower: SoldierState = game_state.get_soldier(
+		int(payload.get("throwerTeamId", payload.get("thrower_team_id", -1))),
+		int(payload.get("throwerId", payload.get("thrower_id", -1)))
+	)
+	if thrower != null:
+		thrower.clear_pending_grenade()
 
 	## Process kills.
 	for raw in payload.get("killed", []):

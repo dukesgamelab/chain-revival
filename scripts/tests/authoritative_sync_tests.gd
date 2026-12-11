@@ -23,6 +23,7 @@ func _ready() -> void:
 	_test_move_result_stance_and_mode()
 	_test_snapshot_restores_facing_stance_mode()
 	_test_fire_control_and_target_both_replicas()
+	_test_authoritative_grenade_inventory()
 	print("")
 	print("Authoritative sync tests: %d passed, %d failed" % [_passed, _failed])
 	get_tree().quit(1 if _failed > 0 else 0)
@@ -228,3 +229,26 @@ func _test_fire_control_and_target_both_replicas() -> void:
 		and not a.is_engaged()
 		and not b.is_engaged(),
 	)
+
+
+func _test_authoritative_grenade_inventory() -> void:
+	var game_state := _make_game_state()
+	var soldier: SoldierState = game_state.get_soldier(Team.USA, 1)
+	var another: SoldierState = game_state.get_soldier(Team.USA, 2)
+	var result := ActionResultClass.new()
+	result.success = true
+	result.throw_orders = [
+		{"team_id": Team.USA, "soldier_id": 1, "grenadeCount": 2,
+			"grenadeExplodeAtMsec": 1500, "targetCell": {"x": 1, "y": 2}},
+		{"team_id": Team.USA, "soldier_id": 2, "grenadeCount": 1,
+			"grenadeExplodeAtMsec": 1600, "targetCell": {"x": 1, "y": 2}},
+	]
+	AuthoritativeSyncClass.apply_grenade_throw(game_state, result)
+	_assert("squad grenade counts and in-flight flags", soldier.grenade_count == 2
+		and another.grenade_count == 1 and soldier.has_pending_grenade()
+		and another.has_pending_grenade() and another.pending_grenade_target == Vector2i(1, 2))
+	AuthoritativeSyncClass.apply_grenade_explode(game_state, {
+		"throwerTeamId": Team.USA, "throwerId": 1,
+	})
+	_assert("grenade explosion clears only that thrower's in-flight flag", not soldier.has_pending_grenade()
+		and another.has_pending_grenade() and soldier.grenade_count == 2)

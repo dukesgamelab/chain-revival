@@ -72,6 +72,8 @@ export interface SoldierSnapshot {
   stanceAtDeath: number;
   stress: number;
   grenadeCount: number;
+  grenadeExplodeAtMsec: number;
+  pendingGrenadeTarget: Vec2i;
 }
 
 export interface TargetUpdatePayload {

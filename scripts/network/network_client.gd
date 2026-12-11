@@ -585,7 +585,7 @@ func _handle_message(message: Dictionary) -> void:
 			target_sync_received.emit(message)
 		"combat_shots":
 			combat_shots_received.emit(message)
-		"grenade_thrown":
+		"grenade_thrown", "grenade_result":
 			_on_grenade_thrown(message)
 		"grenade_explode":
 			grenade_explode_received.emit(message)
@@ -745,10 +745,10 @@ func _on_grenade_thrown(payload: Dictionary) -> void:
 	result.status_message = str(payload.get("statusMessage", payload.get("status_message", "")))
 	result.refresh_views = result.success
 	if result.success:
-		result.throw_orders.append({
-			"team_id": int(payload.get("throwerTeamId", payload.get("thrower_team_id", -1))),
-			"soldier_id": int(payload.get("throwerId", payload.get("thrower_id", -1))),
-		})
+		var order: Dictionary = payload.duplicate()
+		order["team_id"] = int(payload.get("throwerTeamId", payload.get("thrower_team_id", -1)))
+		order["soldier_id"] = int(payload.get("throwerId", payload.get("thrower_id", -1)))
+		result.throw_orders.append(order)
 		## Apply facing and halt if present.
 		var facing: Vector2i = AuthoritativeSyncClass._cell(payload.get("facing", {}))
 		if facing != Vector2i.ZERO:
@@ -761,15 +761,16 @@ func _on_grenade_thrown(payload: Dictionary) -> void:
 			var halt_cell := AuthoritativeSyncClass._cell(
 				payload.get("movementHalt", payload.get("movement_halt", {}))
 			)
-			if halt_cell != Vector2i.ZERO:
-				result.movement_halts.append({
-					"team_id": int(payload.get("throwerTeamId", payload.get("thrower_team_id", -1))),
-					"soldier_id": int(payload.get("throwerId", payload.get("thrower_id", -1))),
-					"snap_cell": halt_cell,
-				})
+			result.movement_halts.append({
+				"team_id": order.team_id,
+				"soldier_id": order.soldier_id,
+				"snap_cell": halt_cell,
+			})
 	var waiting := _is_waiting_for(request_id)
 	_resolve_command_wait(request_id, result)
-	if not waiting:
+	## Apply accepted throws immediately in packet order, including our own.
+	## A subsequent explosion can arrive before an awaiting UI coroutine resumes.
+	if result.success or not waiting:
 		grenade_thrown_received.emit(result)
 
 
