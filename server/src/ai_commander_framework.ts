@@ -13,6 +13,7 @@ import type { GameState } from "./game_state";
 import { findPath } from "./pathfinder";
 import {
   executeMove,
+  toMoveResultPayload,
   executeFace,
   executeFireAt,
   executeFireControl,
@@ -24,6 +25,7 @@ import {
   TEAM_GERMANY,
   type Vec2i,
   type MoveCommandIntent,
+  type MoveResultPayload,
   type FaceCommandIntent,
   type FireAtCommandIntent,
   type PositionCommandIntent,
@@ -49,15 +51,19 @@ export class AiCommanderFramework {
   private commanders: Map<number, AiCommander> = new Map();
   private coordinator = new AiTeamCoordinator();
   private tickCounter = 0;
+  private moveSequence = 0;
   private enabled = true;
   private pathfindsRemaining = 0;
   private pathMemo: Map<string, Vec2i[]> = new Map();
   private pathMemoOrder: string[] = [];
 
+  constructor(private readonly publishMove: (payload: MoveResultPayload) => void) {}
+
   setup(state: GameState, options: AiFrameworkOptions): void {
     this.commanders.clear();
     this.coordinator.clear();
     this.tickCounter = 0;
+    this.moveSequence = 0;
     this.pathMemo.clear();
     this.pathMemoOrder = [];
 
@@ -183,7 +189,7 @@ export class AiCommanderFramework {
         const intent: MoveCommandIntent = {
           type: "move_command",
           matchId: state.matchId,
-          requestId: `ai-${teamId}-${Date.now()}`,
+          requestId: `ai-move-${++this.moveSequence}`,
           teamId: Number(command.teamId),
           soldierId: Number(command.soldierId),
           targetCell: command.targetCell as Vec2i,
@@ -191,7 +197,13 @@ export class AiCommanderFramework {
           movementMode: Number(command.movementMode ?? 0),
         };
         const result = executeMove(state, intent, teamId);
-        return { success: result.moveOrders.length > 0 };
+        if (result.moveOrders.length === 0) return { success: false };
+        // Position ticks alone make an idle sprite slide. Send the accepted
+        // path before its first movement tick, just like a human order.
+        const payload = toMoveResultPayload(state.matchId, intent.requestId, result);
+        // Do not overwrite the player's command feedback with AI status text.
+        this.publishMove({ ...payload, statusMessage: "" });
+        return { success: true };
       }
 
       case "face_command": {
