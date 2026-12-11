@@ -328,10 +328,6 @@ export async function saveReplay(params: SaveReplayParams): Promise<void> {
   }
 }
 
-/**
- * Mark all in_progress lobbies as finished.
- * Called when a match ends so the lobby grid doesn't show stale entries.
- */
 const LOBBY_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function patchLobbyMember(lobbyId: string, userId: string, body: Record<string, unknown>): Promise<void> {
@@ -358,8 +354,10 @@ export async function setLobbyMemberConnected(lobbyId: string, userId: string, c
   await patchLobbyMember(lobbyId, userId, { connected });
 }
 
+/** Global cleanup belongs only to the configured Fly app, never a local server sharing its database. */
 export async function finishAllLobbies(): Promise<void> {
-  if (!isConfigured()) return;
+  const cleanupApp = process.env.LOBBY_CLEANUP_FLY_APP;
+  if (!cleanupApp || process.env.FLY_APP_NAME !== cleanupApp || !isConfigured()) return;
   try {
     const res = await fetch(
       `${SUPABASE_URL}/rest/v1/lobbies?status=eq.in_progress`,
