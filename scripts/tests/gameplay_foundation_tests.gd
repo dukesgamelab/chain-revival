@@ -86,7 +86,7 @@ func _ready() -> void:
 		print("SKIP: Windows updater file-swap tests require cmd.exe")
 	_test_lobby_roster_formatting()
 	_test_sustained_fire_suppression_mult()
-	_test_panicked_grenade_rejected()
+	_test_grenade_allowed_under_stress()
 	_test_stress_band_labels()
 
 	print("")
@@ -2748,41 +2748,40 @@ func _test_sustained_fire_suppression_mult() -> void:
 	)
 
 
-func _test_panicked_grenade_rejected() -> void:
+func _test_grenade_allowed_under_stress() -> void:
 	_bootstrap()
-	var game_state := _make_game_state()
-	var fireteam := game_state.session.get_fireteam(Team.USA)
-	var soldier: SoldierState = fireteam.get_soldier(1)
-	soldier.grid_position = Vector2i(20, 30)
-	soldier.clear_path()
-	_park_friendlies_away(game_state, Team.USA, 1)
-	var target_cell := Vector2i(22, 30)
-
-	soldier.stress = GameplayPolicies.suppression.panic_threshold + 1.0
-	_assert("Soldier above panic is panicked", CombatSystemClass.is_stress_panicked(soldier.stress))
-	var cmd := GrenadeCommandClass.new()
-	cmd.team_id = Team.USA
-	cmd.soldier_id = 1
-	cmd.target_cell = target_cell
-	var result := ActionResolverClass.execute_grenade(
-		game_state, cmd, CommandContextClass.new(),
-	)
-	_assert(
-		"Panicked soldier can still throw grenades",
-		result.success,
-		result.status_message,
-	)
-
-	soldier.stress = GameplayPolicies.suppression.pinned_threshold
-	_assert("Pinned soldier is not panicked", not CombatSystemClass.is_stress_panicked(soldier.stress))
-	var result2 := ActionResolverClass.execute_grenade(
-		game_state, cmd, CommandContextClass.new(),
-	)
-	_assert(
-		"Pinned (not panicked) soldier can still throw",
-		result2.success,
-		result2.status_message,
-	)
+	## Fresh state per case: an accepted throw leaves an in-flight grenade,
+	## which would make the next case test the duplicate-throw guard instead.
+	for panicked: bool in [true, false]:
+		var game_state := _make_game_state()
+		var soldier := game_state.get_soldier(Team.USA, 1)
+		soldier.grid_position = Vector2i(20, 30)
+		soldier.clear_path()
+		_park_friendlies_away(game_state, Team.USA, 1)
+		var label := "Panicked" if panicked else "Pinned (not panicked)"
+		if panicked:
+			soldier.stress = GameplayPolicies.suppression.panic_threshold + 1.0
+			_assert("Soldier above panic is panicked", CombatSystemClass.is_stress_panicked(soldier.stress))
+		else:
+			soldier.stress = GameplayPolicies.suppression.pinned_threshold
+			_assert(
+				"Soldier at pinned threshold is pinned but not panicked",
+				CombatSystemClass.is_stress_pinned(soldier.stress)
+				and not CombatSystemClass.is_stress_panicked(soldier.stress),
+			)
+		var cmd := GrenadeCommandClass.new()
+		cmd.team_id = Team.USA
+		cmd.soldier_id = 1
+		cmd.target_cell = Vector2i(22, 30)
+		var initial_count := soldier.grenade_count
+		var result := ActionResolverClass.execute_grenade(game_state, cmd, CommandContextClass.new())
+		_assert(
+			"%s soldier can still throw a grenade" % label,
+			result.success and soldier.has_pending_grenade()
+			and soldier.pending_grenade_target == cmd.target_cell
+			and soldier.grenade_count == initial_count - 1,
+			result.status_message,
+		)
 
 
 func _test_stress_band_labels() -> void:
