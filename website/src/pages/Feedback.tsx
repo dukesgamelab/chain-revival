@@ -75,7 +75,7 @@ export function Feedback() {
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-12">
-      <h1 className="text-3xl font-bold mb-2 text-center">Alpha Feedback</h1>
+      <h1 className="text-3xl font-bold mb-2 text-center">Beta Feedback</h1>
       <p className="text-slate-400 text-center mb-8">
         Help shape Chain Revival &mdash; tell us what you think.
       </p>

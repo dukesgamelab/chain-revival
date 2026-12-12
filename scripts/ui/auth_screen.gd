@@ -27,6 +27,13 @@ func _ready() -> void:
 	_build_ui()
 	_connect_signals()
 	_apply_mode()
+	if TouchBrowser.is_active():
+		for field in [_display_name_field, _email_field, _password_field]:
+			field.custom_minimum_size.y = 66.0
+			field.add_theme_font_size_override("font_size", 26)
+		for button in [_primary_button, _back_button, _toggle_button, _forgot_button]:
+			button.custom_minimum_size.y = 62.0
+			button.add_theme_font_size_override("font_size", 22)
 
 
 func _build_ui() -> void:
@@ -36,7 +43,17 @@ func _build_ui() -> void:
 
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(440, 0)
-	center.add_child(panel)
+	if TouchBrowser.is_active():
+		panel.custom_minimum_size.x = 600
+		var scroll := ScrollContainer.new()
+		scroll.custom_minimum_size = Vector2(630, 600)
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.follow_focus = true
+		center.add_child(scroll)
+		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scroll.add_child(panel)
+	else:
+		center.add_child(panel)
 
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 24)
@@ -157,7 +174,7 @@ func _apply_mode() -> void:
 		_toggle_button.text = "Already have an account? Sign In"
 		_forgot_button.visible = false
 	else:
-		_subtitle.text = "Sign in to play online"
+		_subtitle.text = "Sign in with your Chain Revival account" if OS.has_feature("web") else "Sign in to play online"
 		_name_label.visible = false
 		_display_name_field.visible = false
 		_primary_button.text = "Sign In"

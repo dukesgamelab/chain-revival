@@ -67,6 +67,11 @@ import {
 } from "./types";
 import { ReplayRecorder, type ReplayData } from "./replay_recorder";
 
+// Set SERVER_BUILD_ID to a public release label or short commit SHA at deploy time.
+const configuredBuildId = process.env.SERVER_BUILD_ID?.trim() ?? "";
+const serverBuild = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(configuredBuildId)
+  ? configuredBuildId : undefined;
+
 export type MatchPhase = "created" | "running" | "paused" | "ended";
 
 // -- Prestige Points constants (Phase 13) --
@@ -106,6 +111,8 @@ export interface MatchEndedInfo {
   /** clientId -> teamId for all connected clients */
   clientTeams: Map<string, number | null>;
   replayData: ReplayData | null;
+  survivalScore?: number;
+  survivalWave?: number;
 }
 
 export type OnMatchEndedCallback = (info: MatchEndedInfo) => void;
@@ -115,6 +122,11 @@ export interface MatchOptions {
   startDriver?: boolean;
   /** Override scenario time in seconds (default 900 = 15 min). */
   scenarioTimeSec?: number;
+  /** A private single-player match uses this human side in place of two connected teams. */
+  singlePlayerTeam?: number;
+  matchId?: string;
+  survival?: boolean;
+  unranked?: boolean;
 }
 
 const DIAG_INTERVAL_MSEC = 5000;
@@ -126,12 +138,19 @@ export interface MatchClient {
 }
 
 export class LocalMatch {
-  readonly matchId = MATCH_ID;
+  readonly matchId: string;
+  private readonly singlePlayerTeam: number | null;
+  private readonly survival: boolean;
+  private readonly unranked: boolean;
   readonly dbMatchId: string;
   readonly gameState: GameState;
   private readonly clients = new Map<string, MatchClient>();
   private tickTimer: NodeJS.Timeout | null = null;
   private lastPumpHrTime: bigint | null = null;
+  // Explicitly opt in on disposable development/staging servers only.
+  private readonly testTiming = process.env.GAMEPLAY_TEST_METRICS === "1" && process.env.ALLOW_DEV_GUESTS === "1"
+    ? { pumpCount: 0, latePumps: 0, catchupTicks: 0, discardedMsec: 0 }
+    : null;
   private lastDiagMsec = 0;
   private phase: MatchPhase = "created";
   snapshotSends = 0;
@@ -150,11 +169,16 @@ export class LocalMatch {
 
   /** Set by index.ts to record match results in Supabase. */
   onMatchEnded: OnMatchEndedCallback | null = null;
+  onMatchStarted: (() => void) | null = null;
 
   constructor(mapId = DEFAULT_MAP_ID, options: MatchOptions = {}) {
     this.dbMatchId = randomUUID();
+    this.matchId = options.matchId ?? MATCH_ID;
+    this.singlePlayerTeam = options.singlePlayerTeam ?? null;
+    this.survival = options.survival === true;
+    this.unranked = options.unranked === true || this.singlePlayerTeam !== null;
     const map = MapData.loadFromRepo(mapId);
-    this.gameState = new GameState(map, options.scenarioTimeSec);
+    this.gameState = new GameState(map, options.scenarioTimeSec, this.matchId);
     this.replay.captureInitialState(this.gameState);
     // Start paused, waiting for both sides to connect.
     this.phase = "created";
@@ -214,13 +238,19 @@ export class LocalMatch {
       if (client.teamId === 1) hasUsa = true;
       if (client.teamId === 2) hasGermany = true;
     }
-    if (hasUsa && hasGermany) {
+    const hasRequiredPlayers = this.singlePlayerTeam === null
+      ? hasUsa && hasGermany
+      : this.singlePlayerTeam === TEAM_USA ? hasUsa : hasGermany;
+    if (hasRequiredPlayers) {
       this.matchStarted = true;
-      console.log("Both sides connected — waiting for clients to finish loading…");
+      console.log(this.singlePlayerTeam === null
+        ? "Both sides connected — waiting for clients to finish loading…"
+        : "Solo player connected — waiting for client to finish loading…");
       this.broadcast({
         type: "match_starting",
         matchId: this.matchId,
-        message: "Both sides connected. Deploy your soldiers!",
+        message: this.singlePlayerTeam === null
+          ? "Both sides connected. Deploy your soldiers!" : "Deploy your soldiers!",
         deploymentTimeSec: LocalMatch.DEPLOYMENT_TIME_SEC,
       });
       this.checkAllClientsReady();
@@ -258,6 +288,7 @@ export class LocalMatch {
     this.deploymentRemainingSec = LocalMatch.DEPLOYMENT_TIME_SEC;
     this.phase = "running";
     this.startDriver();
+    this.onMatchStarted?.();
     console.log("All clients ready — deployment phase (%ds)!", LocalMatch.DEPLOYMENT_TIME_SEC);
   }
 
@@ -272,15 +303,32 @@ export class LocalMatch {
     this.deploymentRemainingSec = LocalMatch.DEPLOYMENT_TIME_SEC;
     this.phase = "running";
     this.startDriver();
+    this.onMatchStarted?.();
   }
 
   removeClient(clientId: string): void {
     this.clients.delete(clientId);
   }
 
+  /** Stop an abandoned private match without recording it as a completed result. */
+  dispose(): void {
+    if (this.clientReadyTimer) {
+      clearTimeout(this.clientReadyTimer);
+      this.clientReadyTimer = null;
+    }
+    this.stopDriver();
+    this.clock.stop();
+    this.phase = "ended";
+    this.clients.clear();
+  }
+
   sendSnapshot(ws: WebSocket): void {
     this.snapshotSends += 1;
-    ws.send(JSON.stringify(this.gameState.getSnapshot(this.phase)));
+    ws.send(JSON.stringify({
+      ...this.gameState.getSnapshot(this.phase),
+      deploymentComplete: this.phase === "running" && this.deploymentRemainingSec <= 0,
+      deployTimeRemainingSec: this.deploymentRemainingSec,
+    }));
   }
 
   pauseSimulation(): void {
@@ -329,8 +377,8 @@ export class LocalMatch {
     const usaTerrainPts = this.gameState.scenario.terrainPoints[1] ?? 0;
     const germanyTerrainPts = this.gameState.scenario.terrainPoints[2] ?? 0;
 
-    const usaPPEarned = calculatePP(usaWon, isDraw, usaKills, usaTerrainPts);
-    const germanyPPEarned = calculatePP(germanyWon, isDraw, germanyKills, germanyTerrainPts);
+    const usaPPEarned = this.unranked ? 0 : calculatePP(usaWon, isDraw, usaKills, usaTerrainPts);
+    const germanyPPEarned = this.unranked ? 0 : calculatePP(germanyWon, isDraw, germanyKills, germanyTerrainPts);
 
     this.broadcast({
       type: "match_ended",
@@ -647,7 +695,7 @@ export class LocalMatch {
 
   /** Enable AI for the specified teams. Call after match creation. */
   setupAi(options: AiFrameworkOptions): void {
-    this.aiFramework = new AiCommanderFramework();
+    this.aiFramework = new AiCommanderFramework(payload => this.broadcast(payload));
     this.aiFramework.setup(this.gameState, options);
   }
 
@@ -684,7 +732,8 @@ export class LocalMatch {
       return;
     }
     const result = executeGrenade(this.gameState, intent, client.teamId);
-    this.broadcast(result);
+    if (result.success) this.broadcast(result);
+    else this.sendTo(clientId, result);
   }
 
   /**
@@ -692,6 +741,12 @@ export class LocalMatch {
    * Does not broadcast the full GameState.
    */
   simulationTick(tickId: number, _tickMsec: number): void {
+    const recovered = recoverStunTick(this.gameState);
+    if (recovered.length > 0) {
+      this.broadcast({
+        type: "stun_recovered", matchId: this.matchId, simMsec: this.clock.getTicksMsec(), soldiers: recovered,
+      });
+    }
     const movement = processMovementTick(this.gameState);
     this.gameState.timers.pollDue(this.clock);
     if (movement.movementSteps.length > 0 || movement.movementCompletions.length > 0) {
@@ -736,6 +791,7 @@ export class LocalMatch {
         this.broadcast({
           type: "scenario_time",
           matchId: this.matchId,
+          serverBuild,
           simMsec: this.clock.getTicksMsec(),
           timeRemainingSec: this.gameState.scenario.timeRemainingSec,
           deployTimeRemainingSec: this.deploymentRemainingSec,
@@ -786,9 +842,6 @@ export class LocalMatch {
         this.broadcast(payload);
       }
 
-      // Recover from stun after expiry
-      recoverStunTick(this.gameState);
-
       // Scenario clock + victory point capture + end conditions
       const tickSec = 0.5; // COMBAT_SCAN_TICKS * 50ms
       const scenarioEnded = processScenarioTick(this.gameState, this.gameState.scenario, tickSec);
@@ -796,6 +849,7 @@ export class LocalMatch {
         this.broadcast({
           type: "scenario_time",
           matchId: this.matchId,
+          serverBuild,
           simMsec: this.clock.getTicksMsec(),
           timeRemainingSec: this.gameState.scenario.timeRemainingSec,
           usaKillPoints: this.gameState.scenario.killPoints[1] ?? 0,
@@ -833,9 +887,15 @@ export class LocalMatch {
         const usaWon = winner === WINNER_USA;
         const germanyWon = winner === WINNER_GERMANY;
 
-        // Calculate Prestige Points earned by each side
-        const usaPPEarned = calculatePP(usaWon, isDraw, usaKills, usaTerrainPts);
-        const germanyPPEarned = calculatePP(germanyWon, isDraw, germanyKills, germanyTerrainPts);
+        // Private play is not ranked. Score the initial Survival wave on the server.
+        const usaPPEarned = !this.unranked
+          ? calculatePP(usaWon, isDraw, usaKills, usaTerrainPts) : 0;
+        const germanyPPEarned = !this.unranked
+          ? calculatePP(germanyWon, isDraw, germanyKills, germanyTerrainPts) : 0;
+        const survivalResult = this.survival ? {
+          survivalScore: Math.max(0, totalPoints(this.gameState.scenario, TEAM_USA)),
+          survivalWave: 1,
+        } : {};
 
         this.broadcast({
           type: "match_ended",
@@ -845,6 +905,7 @@ export class LocalMatch {
           winner,
           endCauseMessage: endCauseMessage(this.gameState.scenario.endCause),
           winnerMessage: winnerDisplayName(winner),
+          ...survivalResult,
           usaKillPoints: this.gameState.scenario.killPoints[1] ?? 0,
           usaTerrainPoints: usaTerrainPts,
           usaTotalPoints: totalPoints(this.gameState.scenario, 1),
@@ -885,6 +946,7 @@ export class LocalMatch {
             germanyPPEarned,
             clientTeams,
             replayData: this.replay.getReplayData(),
+            ...survivalResult,
           });
         }
       }
@@ -915,7 +977,17 @@ export class LocalMatch {
     }
     const elapsedMsec = Number(now - this.lastPumpHrTime) / 1_000_000;
     this.lastPumpHrTime = now;
+    const timing = this.testTiming;
+    if (timing !== null && this.phase === "running") {
+      timing.pumpCount++;
+      // A late pump arrived at least a full tick behind its nominal wake.
+      if (elapsedMsec >= 2 * this.clock.tickMsec()) timing.latePumps++;
+    }
     const pump = this.advanceRealtime(elapsedMsec);
+    if (timing !== null) {
+      timing.catchupTicks += Math.max(0, pump.steps - 1);
+      timing.discardedMsec += pump.discardedMsec;
+    }
     this.maybeLogDiagnostics(pump);
   }
 
@@ -954,7 +1026,12 @@ export class LocalMatch {
 
   private broadcast(payload: unknown): void {
     this.replay.recordBroadcast(payload);
-    const text = JSON.stringify(payload);
+    const timing = this.testTiming;
+    const message = timing !== null && payload && typeof payload === "object" &&
+      "type" in payload && payload.type === "scenario_time"
+      ? { ...payload, testTiming: timing }
+      : payload;
+    const text = JSON.stringify(message);
     for (const client of this.clients.values()) {
       if (client.ws.readyState === client.ws.OPEN) {
         client.ws.send(text);

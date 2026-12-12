@@ -77,8 +77,12 @@ func _ready() -> void:
 	_test_build_config_editor_is_development()
 	_test_dev_guest_id_shape()
 	_test_update_version_order()
-	_test_updater_swap_replaces_exe_and_pck()
-	_test_updater_failed_copy_keeps_install()
+	_test_online_solo_endpoint()
+	if OS.get_name() == "Windows":
+		_test_updater_swap_replaces_exe_and_pck()
+		_test_updater_failed_copy_keeps_install()
+	else:
+		print("SKIP: Windows updater file-swap tests require cmd.exe")
 	_test_lobby_roster_formatting()
 	_test_sustained_fire_suppression_mult()
 	_test_panicked_grenade_rejected()
@@ -1936,6 +1940,18 @@ func _test_cover_curve_and_slot() -> void:
 		% [policy.cover_multiplier_for_range(5.0), policy.cover_multiplier_for_range(12.0)],
 	)
 
+	_assert(
+		"Online moderate cover hint eases through the one-tile cutoff",
+		is_equal_approx(policy.cover_multiplier_for_range(4.0, true), 0.5)
+		and is_equal_approx(policy.cover_multiplier_for_range(4.5, true), 0.2525)
+		and is_equal_approx(policy.cover_multiplier_for_range(5.0, true), 0.005)
+		and is_equal_approx(policy.cover_multiplier_for_range(4.5), 0.5),
+		"online=%.4f offline=%.4f" % [
+			policy.cover_multiplier_for_range(4.5, true),
+			policy.cover_multiplier_for_range(4.5),
+		],
+	)
+
 	var map_data := MapDataClass.create_default()
 	for cell in map_data.get_object_cells():
 		map_data.clear_object(cell)
@@ -2759,6 +2775,22 @@ func _test_stress_band_labels() -> void:
 	_assert("Panicked label", StressLabels.state_label(80.0) == "Panicked")
 
 
+func _test_online_solo_endpoint() -> void:
+	var client := preload("res://scripts/network/network_client.gd")
+	var explicit := "ws://127.0.0.1:43117"
+	var lobby := "wss://stale-lobby.example"
+	_assert("editor solo play ignores a stale multiplayer lobby and uses localhost",
+		client.select_match_endpoint(lobby, false, true, true, false) == client.DEFAULT_SERVER_URL)
+	_assert("packaged solo play defaults to Fly",
+		client.select_match_endpoint(lobby, false, true, false, false) == client.ONLINE_SERVER_URL)
+	_assert("solo play honors an explicit server override",
+		client.select_match_endpoint(explicit, true, true, true, false) == explicit)
+	_assert("dev guest solo sessions default to localhost",
+		client.select_match_endpoint(lobby, false, true, false, true) == client.DEFAULT_SERVER_URL)
+	_assert("human multiplayer keeps its chosen lobby endpoint",
+		client.select_match_endpoint(lobby, false, false, true, false) == lobby)
+
+
 func _test_update_version_order() -> void:
 	var updater := preload("res://scripts/network/auto_updater.gd")
 	_assert("0.22.10-alpha is newer than 0.22.9-alpha", updater.is_newer("0.22.9-alpha", "0.22.10-alpha"))
@@ -2770,6 +2802,16 @@ func _test_update_version_order() -> void:
 	_assert("an older patch is not an update", not updater.is_newer("0.22.10-alpha", "0.22.9-alpha"))
 	_assert("a release is newer than the same core with a later alpha suffix", updater.is_newer("0.22.9-alpha.2", "0.22.9"))
 	_assert("quoted settings text still compares", updater.is_newer("0.22.9-alpha", "\"0.22.9-alpha.2\""))
+	_assert("0.22.13 upgrades 0.22.12-alpha", updater.is_newer("0.22.12-alpha", "0.22.13"))
+	_assert("a restarted 0.22.13 does not update again", not updater.is_newer("0.22.13", "v0.22.13"))
+	_assert("the first beta upgrades the last alpha", updater.is_newer("0.22.12-alpha", "0.22.14-beta"))
+	_assert("the first beta upgrades the published bare version", updater.is_newer("0.22.13", "0.22.14-beta"))
+	_assert("a beta suffix alone cannot replace a published bare version", not updater.is_newer("0.22.13", "0.22.13-beta"))
+	_assert("a restarted beta is not offered the same update", not updater.is_newer("0.22.14-beta", "v0.22.14-beta"))
+	_assert(
+		"a beta release zip is an allowed download",
+		updater.download_allowed("https://github.com/dukesgamelab/chain-revival/releases/download/v0.22.14-beta/ChainRevival-0.22.14-beta.zip"),
+	)
 	var probe: Node = updater.new()
 	_assert("editor and headless runs do not replace themselves", not probe.updates_allowed())
 	probe.free()
@@ -2791,6 +2833,18 @@ func _test_update_version_order() -> void:
 		"swap script stages files before replacing them",
 		script.contains("move /Y") and not script.contains("xcopy"),
 	)
+	var pid_script: String = updater.build_swap_script(
+		"C:/Game Folder/ChainRevival.exe",
+		"C:/Game Folder/ChainRevival.pck",
+		"C:/src/ChainRevival.exe",
+		"C:/src/ChainRevival.pck",
+		"C:/tmp/just_updated",
+		"C:/tmp/update.log",
+		"0.22.13",
+		1234,
+	)
+	_assert("swap waits for the updating process rather than other installs", pid_script.contains("PID eq 1234") and not pid_script.contains("IMAGENAME eq"))
+	_assert("paths with spaces are quoted", pid_script.contains('set "EXE=C:\\Game Folder\\ChainRevival.exe"'))
 	_assert(
 		"an unsafe version cannot be written into the updater script",
 		updater.build_swap_script(
@@ -2825,18 +2879,8 @@ func _test_updater_failed_copy_keeps_install() -> void:
 
 func _run_updater_swap(include_new_pck: bool) -> Dictionary:
 	var updater := preload("res://scripts/network/auto_updater.gd")
-	if OS.get_name() != "Windows":
-		return {
-			"code": 0 if include_new_pck else 1,
-			"exe": "NEW-EXE" if include_new_pck else "OLD-EXE",
-			"pck": "NEW-PCK" if include_new_pck else "OLD-PCK",
-			"marker": "0.22.10-alpha" if include_new_pck else "",
-			"backups_gone": true,
-			"staged_gone": true,
-			"detail": "skipped off Windows",
-		}
 	var root := OS.get_user_data_dir().path_join("update-tests/%s-%d" % ["ok" if include_new_pck else "fail", randi()])
-	var install := root.path_join("install")
+	var install := root.path_join("install with spaces")
 	var source := root.path_join("source")
 	DirAccess.make_dir_recursive_absolute(install)
 	DirAccess.make_dir_recursive_absolute(source)

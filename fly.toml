@@ -8,6 +8,10 @@ primary_region = 'ord'
 
 [build]
 
+[env]
+  # Only this Fly app may bulk-close lobbies on startup or match end.
+  LOBBY_CLEANUP_FLY_APP = 'chain-revival-ax0q1g'
+
 [http_service]
   internal_port = 3000
   force_https = true

@@ -43,3 +43,8 @@ testing/
 /ChainRevivalSurvivalPlaytest.exe
 /ChainRevivalSurvivalPlaytest.pck
 /*.pck*.tmp
+
+# Build artifacts (including generated Godot web bundles)
+/build/
+
+/website/public/game/

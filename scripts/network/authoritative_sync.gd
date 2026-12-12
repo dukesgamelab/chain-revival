@@ -121,10 +121,36 @@ static func apply_snapshot(game_state: GameStateClass, snapshot: Dictionary) -> 
 			)
 		if entry.has("stress"):
 			soldier.stress = float(entry.get("stress", 0.0))
-		if entry.has("grenadeCount") or entry.has("grenade_count"):
-			soldier.grenade_count = int(
-				entry.get("grenadeCount", entry.get("grenade_count", soldier.grenade_count))
-			)
+		_apply_grenade_state(soldier, entry)
+		if entry.has("stunnedUntilMsec") or entry.has("stunned_until_msec"):
+			soldier.stunned_until_msec = int(entry.get("stunnedUntilMsec", entry.get("stunned_until_msec")))
+		if entry.has("standOnStunRecovery") or entry.has("stand_on_stun_recovery"):
+			soldier.stand_on_stun_recovery = bool(entry.get("standOnStunRecovery", entry.get("stand_on_stun_recovery")))
+
+
+static func _apply_grenade_state(soldier: SoldierState, entry: Dictionary) -> void:
+	if entry.has("grenadeCount") or entry.has("grenade_count"):
+		soldier.grenade_count = int(entry.get("grenadeCount", entry.get("grenade_count")))
+	if entry.has("grenadeExplodeAtMsec") or entry.has("grenade_explode_at_msec"):
+		var fuse := int(entry.get("grenadeExplodeAtMsec", entry.get("grenade_explode_at_msec")))
+		if fuse <= 0:
+			soldier.clear_pending_grenade()
+		else:
+			soldier.grenade_explode_at_msec = fuse
+			soldier.pending_grenade_target = _cell(entry.get(
+				"pendingGrenadeTarget", entry.get("targetCell", entry.get("target_cell", {}))
+			))
+
+
+static func apply_grenade_throw(game_state: GameStateClass, result: ActionResultClass) -> void:
+	if game_state == null or not result.success:
+		return
+	for order in result.throw_orders:
+		var soldier: SoldierState = game_state.get_soldier(int(order.team_id), int(order.soldier_id))
+		if soldier != null:
+			_apply_grenade_state(soldier, order)
+			soldier.end_sustained_fire()
+			soldier.reset_fire_prep()
 
 
 static func apply_combat_shots(game_state: GameStateClass, payload: Dictionary) -> ActionResultClass:
@@ -174,6 +200,12 @@ static func apply_grenade_explode(game_state: GameStateClass, payload: Dictionar
 	result.refresh_views = true
 
 	var explosion_cell := _cell(payload.get("explosionCell", payload.get("explosion_cell", {})))
+	var thrower: SoldierState = game_state.get_soldier(
+		int(payload.get("throwerTeamId", payload.get("thrower_team_id", -1))),
+		int(payload.get("throwerId", payload.get("thrower_id", -1)))
+	)
+	if thrower != null:
+		thrower.clear_pending_grenade()
 
 	## Process kills.
 	for raw in payload.get("killed", []):
@@ -195,7 +227,9 @@ static func apply_grenade_explode(game_state: GameStateClass, payload: Dictionar
 		var duration_sec := float(raw.get("durationSec", raw.get("duration_sec", 6.0)))
 		var soldier: SoldierState = game_state.get_soldier(team_id, soldier_id)
 		if soldier != null and not soldier.is_dead:
-			soldier.apply_grenade_stun(duration_sec)
+			soldier.apply_grenade_stun(duration_sec, true)
+			if raw.has("stunnedUntilMsec"):
+				soldier.stunned_until_msec = int(raw.stunnedUntilMsec)
 
 	## Build a grenade result for presentation.
 	var grenade_result := CombatGrenadeResultClass.new() if _has_grenade_result_class() else null
@@ -226,6 +260,34 @@ static func apply_grenade_explode(game_state: GameStateClass, payload: Dictionar
 		for msg in payload.get("messages", []):
 			grenade_result.messages.append(str(msg))
 		result.grenade_explosions.append(grenade_result)
+	return result
+
+
+static func apply_stun_recovered(game_state: GameStateClass, payload: Dictionary) -> ActionResultClass:
+	apply_sim_time(payload)
+	var result := ActionResultClass.new()
+	result.success = true
+	if game_state == null:
+		return result
+	for raw in payload.get("soldiers", []):
+		if not raw is Dictionary:
+			continue
+		var team_id := int(raw.get("teamId", -1))
+		var soldier_id := int(raw.get("soldierId", -1))
+		var soldier: SoldierState = game_state.get_soldier(team_id, soldier_id)
+		if soldier == null or soldier.is_dead:
+			continue
+		var recovered_stance := int(raw.get("positionState", PositionStateClass.UP))
+		if soldier.position_state != recovered_stance:
+			result.stance_transition_orders.append({
+				"team_id": team_id, "soldier_id": soldier_id, "target_position_state": recovered_stance,
+			})
+		soldier.stunned_until_msec = 0
+		soldier.stand_on_stun_recovery = false
+		soldier.clear_pending_position()
+		soldier.position_state = recovered_stance
+		soldier.movement_mode = int(raw.get("movementMode", MovementMode.RUN))
+		result.refresh_views = true
 	return result
 
 

@@ -22,7 +22,9 @@ const SELECTED_TINT := Color(0.92, 0.92, 0.85, 1.0)
 const FONT_PATH := "res://assets/ui/fonts/tahoma.ttf"
 const FONT_FALLBACK_PATH := "res://assets/ui/fonts/microsoft_sans_serif.ttf"
 const BLANK_BUTTON_PATH := "res://assets/ui/toolbar/blank_button.png"
-const GRENADE_ICON_PATH := "res://assets/ui/toolbar/grenade_icon.png"
+# The recovered button has the original artwork and the same bevel as the blank.
+const ORIGINAL_GRENADE_BUTTON := preload("res://assets/ui/toolbar/grenade_button.png")
+const GRENADE_ART_RECT := Rect2i(3, 4, 21, 19)
 ## OG toolbar rows are short — one text line with minimal padding.
 const FONT_SIZE := 10
 const ROW_HEIGHT := 18
@@ -35,6 +37,8 @@ const PANEL_MARGIN := 2
 const BUTTON_GAP := 1
 
 static var _cached_theme: Theme
+static var _web_dialog_theme: Theme
+static var _touch_dialog_theme: Theme
 static var _font: Font
 static var _blank_tex_normal: Texture2D
 static var _blank_tex_pressed: Texture2D
@@ -121,7 +125,32 @@ static func apply_to(node: Node) -> void:
 	if node is Control:
 		(node as Control).theme = get_theme()
 	elif node is Window:
-		(node as Window).theme = get_theme()
+		(node as Window).theme = _get_web_dialog_theme() if OS.has_feature("web") else get_theme()
+
+
+static func _get_web_dialog_theme() -> Theme:
+	if _web_dialog_theme == null:
+		_web_dialog_theme = get_theme().duplicate() as Theme
+		var surface := StyleBoxFlat.new()
+		surface.bg_color = Color("a6a39a")
+		surface.content_margin_left = 16.0
+		surface.content_margin_right = 16.0
+		surface.content_margin_top = 16.0
+		surface.content_margin_bottom = 16.0
+		_web_dialog_theme.set_stylebox("panel", "AcceptDialog", surface)
+		for kind in ["Label", "Button", "LineEdit"]:
+			_web_dialog_theme.set_font_size("font_size", kind, 19)
+		_web_dialog_theme.set_color("font_color", "LineEdit", TEXT_WHITE)
+		_web_dialog_theme.set_color("font_uneditable_color", "LineEdit", TEXT_WHITE)
+		_web_dialog_theme.set_color("font_placeholder_color", "LineEdit", Color("cccccc"))
+	if TouchBrowser.is_active():
+		if _touch_dialog_theme == null:
+			_touch_dialog_theme = _web_dialog_theme.duplicate() as Theme
+			_touch_dialog_theme.set_constant("buttons_min_width", "AcceptDialog", 106)
+			_touch_dialog_theme.set_constant("buttons_min_height", "AcceptDialog", 69)
+			_touch_dialog_theme.set_font_size("font_size", "Button", 23)
+		return _touch_dialog_theme
+	return _web_dialog_theme
 
 
 static func selected_modulate(is_selected: bool) -> Color:
@@ -264,13 +293,26 @@ static func _ensure_textures() -> void:
 
 
 static func _load_grenade_icon() -> Texture2D:
-	var img := Image.new()
-	if FileAccess.file_exists(GRENADE_ICON_PATH) and img.load(GRENADE_ICON_PATH) == OK:
-		if img.is_compressed():
-			img.decompress()
-		img.generate_mipmaps()
-		return ImageTexture.create_from_image(img)
-	return _load_texture(GRENADE_ICON_PATH, false)
+	# Always read the imported original. Raw source PNGs aren't guaranteed to be
+	# present in an export, and the old separate PNG was replacement artwork.
+	var source := ORIGINAL_GRENADE_BUTTON.get_image()
+	var backing := _blank_tex_normal.get_image()
+	var icon := Image.create(GRENADE_ART_RECT.size.x, GRENADE_ART_RECT.size.y, false, Image.FORMAT_RGBA8)
+	for y in range(icon.get_height()):
+		for x in range(icon.get_width()):
+			var source_point := GRENADE_ART_RECT.position + Vector2i(x, y)
+			var pixel := source.get_pixelv(source_point)
+			var background := backing.get_pixelv(source_point)
+			# Lift the dark artwork off the blank bevel so it doesn't bring a
+			# rectangular patch with it on pressed and disabled button states.
+			var alpha := maxf((background.r - pixel.r) / maxf(background.r, 0.001),
+				maxf((background.g - pixel.g) / maxf(background.g, 0.001),
+					(background.b - pixel.b) / maxf(background.b, 0.001)))
+			if alpha < 0.075:
+				continue
+			var ink := (pixel - background * (1.0 - alpha)) / alpha
+			icon.set_pixel(x, y, Color(clampf(ink.r, 0, 1), clampf(ink.g, 0, 1), clampf(ink.b, 0, 1), alpha))
+	return ImageTexture.create_from_image(icon)
 
 
 static func _load_texture(path: String, procedural_fallback: bool) -> Texture2D:

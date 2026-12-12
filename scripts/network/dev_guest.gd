@@ -35,7 +35,7 @@ static func _resolve() -> void:
 	if _resolved:
 		return
 	_resolved = true
-	if BuildConfig.is_survival_playtest():
+	if BuildConfig.is_survival_playtest() or OS.has_feature("web"):
 		return
 	var from_command := _command_requested()
 	var from_file := OS.has_feature("editor") and _file_requested()

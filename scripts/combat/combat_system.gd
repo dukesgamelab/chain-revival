@@ -1494,6 +1494,7 @@ static func find_best_aim_cone_target(
 static func hit_pct_vs_faced_enemy(
 	game_state: GameStateClass,
 	shooter: SoldierStateClass,
+	use_online_cover_curve := false,
 ) -> float:
 	var target := _resolve_hit_display_target(game_state, shooter)
 	if target == null:
@@ -1514,7 +1515,7 @@ static func hit_pct_vs_faced_enemy(
 	if los.target_using_wall_cover:
 		return 0.0
 
-	return _final_hit_chance(shooter, target, weapon, los) * 100.0
+	return _final_hit_chance(shooter, target, weapon, los, null, use_online_cover_curve) * 100.0
 
 
 static func apply_suppression_from_shot(
@@ -1706,6 +1707,7 @@ static func _final_hit_chance(
 	weapon: WeaponDataClass,
 	los: LOSSystemClass.LossResult,
 	out_breakdown = null,
+	use_online_cover_curve := false,
 ) -> float:
 	var marksman := shooter.marksman if shooter != null else 0.0
 	var base_chance := hit_chance(
@@ -1727,7 +1729,8 @@ static func _final_hit_chance(
 	)
 	## Cover curve when covered; open-ground bonus + movement/angle only when not.
 	if in_cover:
-		cover_mult = GameplayPolicies.cover.cover_multiplier_for_range(dist)
+		var ease_cutoff := use_online_cover_curve and los.cover_type == CoverSystemClass.CoverType.MODERATE
+		cover_mult = GameplayPolicies.cover.cover_multiplier_for_range(dist, ease_cutoff)
 		chance = base_chance * cover_mult
 	else:
 		open_ground_mult = GameplayPolicies.hit.open_ground_hit_mult

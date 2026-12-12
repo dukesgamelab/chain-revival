@@ -98,6 +98,8 @@ func _unhandled_input(event: InputEvent) -> void:
 ## Shared by gameplay (unhandled) and the map editor (SubViewport gui_input).
 ## Returns true when the event was consumed for pan/zoom.
 func handle_pointer_input(event: InputEvent) -> bool:
+	if TouchBrowser.is_active() and event.device == InputEvent.DEVICE_ID_EMULATION:
+		return false
 	if event is InputEventMouseButton:
 		return _handle_mouse_button(event as InputEventMouseButton)
 	if event is InputEventMouseMotion and _dragging:
@@ -127,6 +129,17 @@ func _handle_mouse_button(event: InputEventMouseButton) -> bool:
 func _handle_drag(event: InputEventMouseMotion) -> void:
 	position -= event.relative / zoom
 	_clamp_position()
+
+
+## Keep the world point between the fingers beneath the moving midpoint.
+func apply_touch_camera(before: Vector2, after: Vector2, scale_factor: float) -> void:
+	var midpoint := get_viewport().get_visible_rect().size * 0.5
+	var point := position + (before - midpoint) / zoom
+	var next_zoom := clampf(zoom.x * scale_factor, zoom_min, zoom_max)
+	zoom = Vector2.ONE * next_zoom
+	position = point - (after - midpoint) / zoom
+	_clamp_position()
+	force_update_scroll()
 
 
 func is_pointer_dragging() -> bool:

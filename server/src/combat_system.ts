@@ -34,7 +34,9 @@ import {
 } from "./stress_accuracy";
 import { onSoldierKilled } from "./scenario_rules";
 import { FIRE_AT_WILL, POSITION_DOWN, type CombatShotPayload, type Vec2i } from "./types";
-import { ammoCost, effectiveWeaponRange } from "./weapons";
+import { ammoCost, effectiveWeaponRange, WEAPON_LMG, WEAPON_SMG } from "./weapons";
+
+const MAX_AUTOMATIC_BURST_STRESS = 65;
 
 export interface CombatTickResult {
   shots: CombatShotPayload[];
@@ -142,7 +144,11 @@ export function resolveShot(
     shot.hadCover = true;
   }
   const perRoundKill = clamp(chance * LETHALITY_MULTIPLIER, 0, 1);
-  const rounds = Math.max(cost, 0);
+  // Burst ammunition, tracers and cadence stay unchanged. Additional
+  // points in the same game burst are not independent full-strength rolls.
+  const rollLimit = weapon.weaponType === WEAPON_SMG ? 2 :
+    weapon.weaponType === WEAPON_LMG ? 3 : Infinity;
+  const rounds = Math.min(Math.max(cost, 0), rollLimit);
   shot.killChance = rounds > 0 ? 1 - (1 - perRoundKill) ** rounds : 0;
   let scored = false;
   for (let i = 0; i < rounds; i += 1) {
@@ -280,7 +286,7 @@ export function processCombatTick(state: GameState): CombatTickResult {
 /**
  * Apply suppression stress to the target from an incoming shot.
  * Port of CombatSystem.apply_suppression_from_shot.
- * Gain = (stressLimitTiles - range) * stressFactor * STRESS_SCALE * coverMult * stanceMult.
+ * Automatic bursts cap scaled base gain after sustained fire and before protection.
  */
 function applySuppressionFromShot(
   state: GameState,
@@ -316,10 +322,11 @@ function applySuppressionFromShot(
     stanceMult = PRONE_SUPPRESSION_MULT;
   }
   const SUSTAINED_FIRE_SUPPRESSION_MULT = 1.5;
-  let finalGain = gain * coverMult * stanceMult;
-  if (shooter.sustainedFire) {
-    finalGain *= SUSTAINED_FIRE_SUPPRESSION_MULT;
-  }
+  const sustainedMult = shooter.sustainedFire ? SUSTAINED_FIRE_SUPPRESSION_MULT : 1;
+  const automatic = weapon.weaponType === WEAPON_SMG || weapon.weaponType === WEAPON_LMG;
+  const finalGain = automatic
+    ? Math.min(gain * sustainedMult, MAX_AUTOMATIC_BURST_STRESS) * coverMult * stanceMult
+    : gain * coverMult * stanceMult * sustainedMult;
   if (finalGain <= 0) {
     return;
   }

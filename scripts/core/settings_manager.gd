@@ -42,6 +42,8 @@ var _keybinds: Dictionary = {}
 
 
 func _ready() -> void:
+	if TouchBrowser.is_active():
+		get_tree().root.content_scale_size = Vector2i(1152, 648)
 	_load_settings()
 	_apply_display_settings()
 	_apply_keybinds()
@@ -128,6 +130,8 @@ func _load_settings() -> void:
 
 
 func _apply_display_settings() -> void:
+	if OS.has_feature("web"):
+		return # The browser owns the canvas size, fullscreen, and refresh rate.
 	if fullscreen:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	else:

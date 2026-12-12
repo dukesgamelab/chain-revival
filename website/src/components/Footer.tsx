@@ -51,24 +51,28 @@ export function Footer() {
         )}
         <p>&copy; {new Date().getFullYear()} Chain Revival. All rights reserved.</p>
         <p className="mt-1">Chain Revival is a free, community-led project inspired by Chain of Command by 2AM Games. We're bringing back a game we love and have no plans to charge for it or make money from it.</p>
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
-          <Link to="/leaderboard" className="hover:text-cream">Leaderboard</Link>
-          <Link to="/regiments" className="hover:text-cream">Regiments</Link>
-          <Link to="/privacy" className="hover:text-cream">Privacy Policy</Link>
-          <Link to="/terms" className="hover:text-cream">Terms of Service</Link>
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-white">
+          <Link to="/leaderboard" className="hover:underline underline-offset-4">Leaderboard</Link>
+          <Link to="/regiments" className="hover:underline underline-offset-4">Regiments</Link>
+          <Link to="/history" className="hover:underline underline-offset-4">History of Chain of Command</Link>
+          <Link to="/contribute" className="hover:underline underline-offset-4">Help Create the Fight</Link>
+          <Link to="/how-to-play" className="hover:underline underline-offset-4">How to Play</Link>
+          <Link to="/media" className="hover:underline underline-offset-4">Media</Link>
+          <Link to="/privacy" className="hover:underline underline-offset-4">Privacy Policy</Link>
+          <Link to="/terms" className="hover:underline underline-offset-4">Terms of Service</Link>
           {user ? (
             <>
               {settings.bugreports_enabled && (
-                <Link to="/bugs" className="hover:text-cream">Bug Report</Link>
+                <Link to="/bugs" className="hover:underline underline-offset-4">Bug Report</Link>
               )}
               {settings.feedback_enabled && (
-                <Link to="/feedback" className="hover:text-cream">Feedback</Link>
+                <Link to="/feedback" className="hover:underline underline-offset-4">Feedback</Link>
               )}
-              <Link to={`/player/${user.id}`} className="hover:text-cream">{profile?.display_name ?? 'Account'}</Link>
-              <button onClick={() => signOut()} className="hover:text-cream">Sign out</button>
+              <Link to={`/player/${user.id}`} className="hover:underline underline-offset-4">{profile?.display_name ?? 'Account'}</Link>
+              <button onClick={() => signOut()} className="hover:underline underline-offset-4">Sign out</button>
             </>
           ) : (
-            <Link to="/login" className="hover:text-cream">Sign in</Link>
+            <Link to="/login" className="hover:underline underline-offset-4">Sign in</Link>
           )}
         </div>
       </div>

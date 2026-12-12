@@ -37,6 +37,8 @@ export function Nav({ user, profile, onSignOut }: NavProps) {
             ) : (
               <Link to="/" className={location.pathname === '/' ? textLinkActive : textLink}>Home</Link>
             )}
+            <Link to="/live-games" className={location.pathname === '/live-games' || location.pathname.startsWith('/join/') ? textLinkActive : textLink}>Live Games</Link>
+            <Link to="/media" className={location.pathname === '/media' ? textLinkActive : textLink}>Media</Link>
             {settings.announcements_enabled && (
               <Link to="/news" className={location.pathname.startsWith('/news') ? textLinkActive : textLink}>
                 News
@@ -86,11 +88,9 @@ export function Nav({ user, profile, onSignOut }: NavProps) {
             <a href={DISCORD_URL} target="_blank" rel="noreferrer" className="btn-line">
               Join Discord
             </a>
-            {settings.download_enabled && (
-              <Link to="/download" className="btn-signal">
-                Download Beta
-              </Link>
-            )}
+            <Link to="/play" className="btn-signal whitespace-nowrap" aria-current={location.pathname === '/play' ? 'page' : undefined}>
+              Play Now
+            </Link>
           </div>
         </nav>
 
@@ -118,6 +118,8 @@ export function Nav({ user, profile, onSignOut }: NavProps) {
             ) : (
               <Link to="/" className={textLink}>Home</Link>
             )}
+            <Link to="/live-games" className={location.pathname === '/live-games' || location.pathname.startsWith('/join/') ? textLinkActive : textLink}>Live Games</Link>
+            <Link to="/media" className={location.pathname === '/media' ? textLinkActive : textLink}>Media</Link>
             {settings.announcements_enabled && (
               <Link to="/news" className={textLink}>News</Link>
             )}
@@ -149,9 +151,9 @@ export function Nav({ user, profile, onSignOut }: NavProps) {
             <a href={DISCORD_URL} target="_blank" rel="noreferrer" className="btn-line mt-2">
               Join Discord
             </a>
-            {settings.download_enabled && (
-              <Link to="/download" className="btn-signal">Download Beta</Link>
-            )}
+            <Link to="/play" onClick={() => setMenuOpen(false)} className="btn-signal" aria-current={location.pathname === '/play' ? 'page' : undefined}>
+              Play Now
+            </Link>
             {user && (
               <button onClick={onSignOut} className="mt-2 text-left text-sm text-mist hover:text-cream">
                 Sign out

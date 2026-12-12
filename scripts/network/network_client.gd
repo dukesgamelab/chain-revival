@@ -3,10 +3,11 @@ extends Node
 ##
 ## Godot does NOT start the Node server. Run it manually first:
 ##   cd server && npm run dev
-## Then choose Multiplayer — this client connects to ws://localhost:3000.
+## Online solo modes launched in the editor connect to ws://127.0.0.1:3000.
 
 ## Default server URL. Override with --server=ws://192.168.x.x:3000 on the command line.
 const DEFAULT_SERVER_URL := "ws://127.0.0.1:3000"
+const ONLINE_SERVER_URL := "wss://chain-revival-ax0q1g.fly.dev"
 var server_url: String = DEFAULT_SERVER_URL
 var server_url_overridden: bool = false
 var selected_map_id: String = ""
@@ -15,6 +16,15 @@ var selected_lobby_id: String = ""
 var is_training: bool = false
 var match_length_sec: int = 0
 var is_regimental: bool = false
+var solo_mode: String = ""
+var _solo_rejection: String = ""
+var guest_display_name := ""
+var _guest_token := ""
+var _using_guest := false
+var _guest_endpoint := ""
+var _guest_room_request := ""
+var guest_room_code := ""
+var guest_room_error := ""
 const CLIENT_NAME := "Godot Client"
 const DevGuestScript := preload("res://scripts/network/dev_guest.gd")
 const DEFAULT_CONNECT_TIMEOUT_SEC := 5.0
@@ -48,6 +58,7 @@ signal target_sync_received(payload: Dictionary)
 signal combat_shots_received(payload: Dictionary)
 signal grenade_thrown_received(result: ActionResultClass)
 signal grenade_explode_received(payload: Dictionary)
+signal stun_recovered_received(payload: Dictionary)
 signal scenario_time_received(payload: Dictionary)
 signal vp_update_received(payload: Dictionary)
 signal deployment_ended_received
@@ -59,6 +70,7 @@ signal player_disconnected_received(side: String, reconnect_window_sec: int)
 signal player_reconnected_received(side: String)
 signal reconnect_failed
 signal reconnect_started
+signal guest_match_resumed(snapshot: Dictionary)
 
 var _socket := WebSocketPeer.new()
 var _connected := false
@@ -105,6 +117,51 @@ func _ready() -> void:
 				break
 
 
+## Solo play launched from the editor uses the local Node server, independent
+## of whichever lobby address the human multiplayer browser last used.
+static func select_match_endpoint(
+	configured_url: String, has_override: bool, is_solo: bool, is_editor: bool, is_dev_guest: bool,
+) -> String:
+	if has_override or not is_solo:
+		return configured_url
+	if is_editor or is_dev_guest:
+		return DEFAULT_SERVER_URL
+	return ONLINE_SERVER_URL
+
+
+## Browser account tokens only ever go to the same origin that serves the game,
+## not to an address from a lobby row, a URL parameter, or a local override.
+func web_match_endpoint() -> String:
+	var location := JavaScriptBridge.get_interface("location")
+	if not location:
+		return ""
+	var protocol := str(location.protocol)
+	var hostname := str(location.hostname)
+	if protocol == "https:":
+		return "wss://%s/game/ws" % str(location.host)
+	if protocol == "http:" and hostname in ["localhost", "127.0.0.1", "[::1]"]:
+		return "ws://%s/game/ws" % str(location.host)
+	return ""
+
+
+func guest_match_endpoint() -> String:
+	if OS.has_feature("web"):
+		return web_match_endpoint()
+	return select_match_endpoint(
+		server_url, server_url_overridden, true, OS.has_feature("editor"), false,
+	)
+
+
+func _match_endpoint() -> String:
+	if OS.has_feature("web"):
+		return web_match_endpoint()
+	if _using_guest:
+		return guest_match_endpoint()
+	return select_match_endpoint(
+		server_url, server_url_overridden, not solo_mode.is_empty(), OS.has_feature("editor"), DevGuestScript.is_enabled(),
+	)
+
+
 func connect_for_local_multiplayer() -> void:
 	if not GameModeManager.is_local_multiplayer():
 		GameLog.log_system("[NetworkClient] Skipped — not in LOCAL_MULTIPLAYER mode.")
@@ -115,10 +172,11 @@ func connect_for_local_multiplayer() -> void:
 	_connect_failed = false
 	_connecting = true
 	_emit_status()
+	var endpoint := _match_endpoint()
 	var tls_opts: TLSOptions = null
-	if server_url.begins_with("wss://"):
+	if endpoint.begins_with("wss://"):
 		tls_opts = TLSOptions.client()
-	var err := _socket.connect_to_url(server_url, tls_opts)
+	var err := _socket.connect_to_url(endpoint, tls_opts)
 	if err != OK:
 		_connecting = false
 		_connect_failed = true
@@ -129,7 +187,7 @@ func connect_for_local_multiplayer() -> void:
 		return
 
 	set_process(true)
-	GameLog.log_system("[NetworkClient] Connecting to %s..." % server_url)
+	GameLog.log_system("[NetworkClient] Connecting to %s..." % endpoint)
 
 
 func connect_and_wait(timeout_sec: float = DEFAULT_CONNECT_TIMEOUT_SEC) -> bool:
@@ -152,9 +210,102 @@ func connect_and_wait(timeout_sec: float = DEFAULT_CONNECT_TIMEOUT_SEC) -> bool:
 
 	_reset_socket()
 	GameLog.log_system(
-		"[NetworkClient] Connection failed — start the server first: cd server && npm run dev"
+		"[NetworkClient] Connection failed at %s." % _match_endpoint()
 	)
 	return false
+
+
+## Only stored in this process. A fresh launch cannot resume a guest identity.
+func ensure_guest_session() -> String:
+	var endpoint := guest_match_endpoint()
+	if not _guest_token.is_empty() and _guest_endpoint == endpoint:
+		return ""
+	var peer := WebSocketPeer.new()
+	if endpoint.is_empty():
+		return "Browser play requires HTTPS or localhost."
+	if peer.connect_to_url(endpoint) != OK:
+		return "Could not reach the online server."
+	var sent := false
+	var deadline := Time.get_ticks_msec() + 5000
+	while Time.get_ticks_msec() < deadline:
+		peer.poll()
+		if peer.get_ready_state() == WebSocketPeer.STATE_OPEN and not sent:
+			peer.send_text(JSON.stringify({"type": "guest_session"}))
+			sent = true
+		while peer.get_available_packet_count() > 0:
+			var response: Variant = _parse_json_object(peer.get_packet().get_string_from_utf8())
+			if not response is Dictionary:
+				continue
+			match str(response.get("type", "")):
+				"guest_session":
+					var token := str(response.get("token", ""))
+					var display := str(response.get("name", ""))
+					if token.length() == 64 and display.begins_with("Guest-"):
+						_guest_token = token
+						_guest_endpoint = endpoint
+						guest_display_name = display
+						peer.close()
+						return ""
+				"guest_rejected":
+					peer.close()
+					return str(response.get("reason", "Guest play is unavailable."))
+		if peer.get_ready_state() == WebSocketPeer.STATE_CLOSED:
+			break
+		await get_tree().process_frame
+	peer.close()
+	return "Guest play is unavailable on this server."
+
+
+func is_guest_match() -> bool:
+	return _using_guest
+
+
+func connect_guest_room(room_request: String) -> String:
+	disconnect_from_server()
+	var error := await ensure_guest_session()
+	if not error.is_empty():
+		return error
+	_using_guest = true
+	_guest_room_request = room_request
+	if not await connect_and_wait():
+		return guest_room_error if not guest_room_error.is_empty() else "Could not connect to the guest room."
+	var deadline := Time.get_ticks_msec() + 5000
+	while Time.get_ticks_msec() < deadline:
+		if not guest_room_error.is_empty():
+			return guest_room_error
+		if not guest_room_code.is_empty():
+			return ""
+		if not _connected:
+			break
+		await get_tree().process_frame
+	return "The server did not open the guest room."
+
+
+func start_solo_and_wait(mode: String, as_guest := false) -> String:
+	disconnect_from_server()
+	if as_guest:
+		var error := await ensure_guest_session()
+		if not error.is_empty():
+			return error
+		_using_guest = true
+	solo_mode = mode
+	var endpoint := _match_endpoint()
+	if not await connect_and_wait():
+		if endpoint == DEFAULT_SERVER_URL:
+			return "Could not connect to %s. Run npm run dev from the server folder, then try again." % endpoint
+		return "Could not connect to the match server at %s." % endpoint
+	var deadline := Time.get_ticks_msec() + int(DEFAULT_SNAPSHOT_TIMEOUT_SEC * 1000.0)
+	while Time.get_ticks_msec() < deadline:
+		if not _solo_rejection.is_empty():
+			return _solo_rejection
+		if not _connected:
+			return "The server closed the solo session."
+		if match_ready_received and PlayerSides.has_assignment() and not last_snapshot.is_empty():
+			return ""
+		await get_tree().process_frame
+	if endpoint == DEFAULT_SERVER_URL:
+		return "The local server did not start the solo match. Pull the latest branch and restart Node."
+	return "The server at %s did not start the solo match. It may need an update." % endpoint
 
 
 func request_side_and_wait(
@@ -366,6 +517,12 @@ func send_json(data: Dictionary) -> void:
 func disconnect_from_server() -> void:
 	_reconnecting = false
 	_reconnect_attempts = 0
+	solo_mode = ""
+	_using_guest = false
+	_guest_room_request = ""
+	guest_room_code = ""
+	guest_room_error = ""
+	_solo_rejection = ""
 	_reset_socket()
 	PlayerSides.clear()
 	_emit_status()
@@ -409,7 +566,7 @@ func _process(_delta: float) -> void:
 func _on_connected() -> void:
 	_connected = true
 	_connecting = false
-	if _reconnecting:
+	if _reconnecting and not is_guest_match():
 		GameLog.log_system("[NetworkClient] Reconnected to server.")
 		_reconnecting = false
 		_reconnect_attempts = 0
@@ -426,11 +583,14 @@ func _on_disconnected() -> void:
 	_connecting = false
 
 	if was_connected and match_ready_received and PlayerSides.has_assignment() and not _reconnecting:
+		if not solo_mode.is_empty():
+			reconnect_failed.emit()
+			return
 		GameLog.log_system("[NetworkClient] Disconnected during match — starting reconnect.")
 		_start_reconnect_loop()
 		return
 
-	if _reconnecting and was_connecting:
+	if _reconnecting and (was_connecting or (is_guest_match() and was_connected)):
 		_reconnect_attempts += 1
 		GameLog.log_system("[NetworkClient] Reconnect attempt %d/%d failed." % [_reconnect_attempts, MAX_RECONNECT_ATTEMPTS])
 		if _reconnect_attempts >= MAX_RECONNECT_ATTEMPTS or Time.get_ticks_msec() > _reconnect_deadline_msec:
@@ -445,7 +605,7 @@ func _on_disconnected() -> void:
 	elif was_connecting:
 		_connect_failed = true
 		GameLog.log_system(
-			"[NetworkClient] Could not reach server at %s — is it running?" % server_url
+			"[NetworkClient] Could not reach server at %s — is it running?" % _match_endpoint()
 		)
 	_emit_status()
 	connection_changed.emit(false)
@@ -455,7 +615,9 @@ func _send_hello() -> void:
 	var hello := {"type": "hello", "clientName": CLIENT_NAME}
 	# Dev guests never send the shared Supabase session. Each process has its
 	# own temporary id, so two windows on one PC are different players.
-	if DevGuestScript.is_enabled():
+	if _using_guest:
+		hello["guestToken"] = _guest_token
+	elif DevGuestScript.is_enabled():
 		hello["clientName"] = DevGuestScript.display_name
 		hello["devGuestId"] = DevGuestScript.player_id
 	elif SupabaseAuth.is_signed_in and not SupabaseAuth.access_token.is_empty():
@@ -464,6 +626,15 @@ func _send_hello() -> void:
 			hello["isAdmin"] = true
 		if SupabaseAuth.is_moderator:
 			hello["isModerator"] = true
+	if not solo_mode.is_empty():
+		hello["soloMode"] = solo_mode
+		send_json(hello)
+		return
+	if not _guest_room_request.is_empty():
+		hello["guestRoom"] = guest_room_code if _reconnecting else _guest_room_request
+		hello["guestReconnect"] = _reconnecting
+		send_json(hello)
+		return
 	if not selected_map_id.is_empty():
 		hello["mapId"] = selected_map_id
 	if selected_team_size > 1:
@@ -530,6 +701,20 @@ func _handle_message(message: Dictionary) -> void:
 			_on_side_assigned(str(message.get("side", "")))
 		"side_denied":
 			_on_side_denied(str(message.get("reason", "Side denied")))
+		"solo_rejected":
+			_solo_rejection = str(message.get("reason", "Could not start solo match."))
+			if _using_guest and _solo_rejection.begins_with("Your guest session"):
+				_guest_token = ""
+				guest_display_name = ""
+		"guest_room":
+			guest_room_code = str(message.get("code", ""))
+		"guest_rejected":
+			guest_room_error = str(message.get("reason", "Guest room unavailable."))
+			if guest_room_error.begins_with("Your guest session"):
+				_guest_token = ""
+				guest_display_name = ""
+			if _reconnecting:
+				_abort_reconnect()
 		"match_ready":
 			match_ready_received = true
 			match_ready.emit()
@@ -551,10 +736,12 @@ func _handle_message(message: Dictionary) -> void:
 			target_sync_received.emit(message)
 		"combat_shots":
 			combat_shots_received.emit(message)
-		"grenade_thrown":
+		"grenade_thrown", "grenade_result":
 			_on_grenade_thrown(message)
 		"grenade_explode":
 			grenade_explode_received.emit(message)
+		"stun_recovered":
+			stun_recovered_received.emit(message)
 		"scenario_time":
 			scenario_time_received.emit(message)
 		"vp_update":
@@ -572,6 +759,8 @@ func _handle_message(message: Dictionary) -> void:
 					str(message.get("endCauseMessage", "")),
 				]
 			)
+		"browser_auth_rejected":
+			_on_side_denied(str(message.get("reason", "Sign in again to play.")))
 		"banned":
 			var reason := str(message.get("reason", "No reason provided"))
 			GameLog.log_system("[NetworkClient] Banned from server: %s" % reason)
@@ -636,6 +825,11 @@ func _on_match_snapshot(snapshot: Dictionary) -> void:
 		]
 	)
 	match_snapshot_received.emit(last_snapshot)
+	if _reconnecting and is_guest_match() and welcome_reconnected:
+		_reconnecting = false
+		_reconnect_attempts = 0
+		guest_match_resumed.emit(last_snapshot)
+		_emit_status()
 
 
 func _on_move_result(payload: Dictionary) -> void:
@@ -711,10 +905,10 @@ func _on_grenade_thrown(payload: Dictionary) -> void:
 	result.status_message = str(payload.get("statusMessage", payload.get("status_message", "")))
 	result.refresh_views = result.success
 	if result.success:
-		result.throw_orders.append({
-			"team_id": int(payload.get("throwerTeamId", payload.get("thrower_team_id", -1))),
-			"soldier_id": int(payload.get("throwerId", payload.get("thrower_id", -1))),
-		})
+		var order: Dictionary = payload.duplicate()
+		order["team_id"] = int(payload.get("throwerTeamId", payload.get("thrower_team_id", -1)))
+		order["soldier_id"] = int(payload.get("throwerId", payload.get("thrower_id", -1)))
+		result.throw_orders.append(order)
 		## Apply facing and halt if present.
 		var facing: Vector2i = AuthoritativeSyncClass._cell(payload.get("facing", {}))
 		if facing != Vector2i.ZERO:
@@ -727,15 +921,16 @@ func _on_grenade_thrown(payload: Dictionary) -> void:
 			var halt_cell := AuthoritativeSyncClass._cell(
 				payload.get("movementHalt", payload.get("movement_halt", {}))
 			)
-			if halt_cell != Vector2i.ZERO:
-				result.movement_halts.append({
-					"team_id": int(payload.get("throwerTeamId", payload.get("thrower_team_id", -1))),
-					"soldier_id": int(payload.get("throwerId", payload.get("thrower_id", -1))),
-					"snap_cell": halt_cell,
-				})
+			result.movement_halts.append({
+				"team_id": order.team_id,
+				"soldier_id": order.soldier_id,
+				"snap_cell": halt_cell,
+			})
 	var waiting := _is_waiting_for(request_id)
 	_resolve_command_wait(request_id, result)
-	if not waiting:
+	## Apply accepted throws immediately in packet order, including our own.
+	## A subsequent explosion can arrive before an awaiting UI coroutine resumes.
+	if result.success or not waiting:
 		grenade_thrown_received.emit(result)
 
 
@@ -783,9 +978,10 @@ func _attempt_reconnect() -> void:
 	GameLog.log_system("[NetworkClient] Reconnect attempt %d..." % (_reconnect_attempts + 1))
 	_connecting = true
 	var tls_opts: TLSOptions = null
-	if server_url.begins_with("wss://"):
+	var endpoint := _match_endpoint()
+	if endpoint.begins_with("wss://"):
 		tls_opts = TLSOptions.client()
-	var err := _socket.connect_to_url(server_url, tls_opts)
+	var err := _socket.connect_to_url(endpoint, tls_opts)
 	if err != OK:
 		_connecting = false
 		_reconnect_attempts += 1
