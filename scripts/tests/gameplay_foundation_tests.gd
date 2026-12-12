@@ -44,6 +44,7 @@ func _ready() -> void:
 	_test_climb_short_wall_fire_over()
 	_test_wall_cover_fixture()
 	_test_corner_peek_around_wall_end()
+	_test_farm_corner_preview()
 	_test_corner_idle_at_wall_end()
 	_test_directional_cover()
 	_test_rng_seed_reproducibility()
@@ -966,6 +967,23 @@ func _test_corner_peek_around_wall_end() -> void:
 		"Peek target cover eval still runs",
 		cover != null,
 		"cover_type=%s qualifier=%s" % [cover.cover_type, cover.qualifier],
+	)
+
+
+func _test_farm_corner_preview() -> void:
+	var map_data := MapData.load_from_file("res://maps/ff_farm.json")
+	var shooter := Vector2i(19, 32)
+	var target := Vector2i(23, 31)
+	var result := LOSSystem.evaluate(shooter, target, map_data)
+	_assert(
+		"Farm Fight preview allows a single-corner shot at an exposed target",
+		result.status != LOSSystem.Status.BLOCKED and result.corner_peek,
+		"status=%d corner=%s" % [result.status, result.corner_peek],
+	)
+	map_data.set_object(Vector2i(21, 31), MapObjectRegistryClass.TYPE_WALL_STRAIGHT)
+	_assert(
+		"Farm Fight preview still blocks a wall on the shifted line",
+		LOSSystem.evaluate(shooter, target, map_data).status == LOSSystem.Status.BLOCKED,
 	)
 
 

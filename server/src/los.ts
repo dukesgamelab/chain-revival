@@ -654,10 +654,33 @@ export function evaluate(
   if (direct.status !== LOS_BLOCKED) {
     return direct;
   }
-  // Corner to corner only: both soldiers must be hugging a corner or wall tip.
+  // Find the legal open squares beside each corner.
   const fromPeeks = cornerPeekCells(from, map);
   const toPeeks = cornerPeekCells(to, map);
-  if (fromPeeks.length === 0 || toPeeks.length === 0) {
+  if (fromPeeks.length === 0) {
+    return direct;
+  }
+  if (toPeeks.length === 0) {
+    // A shooter already recognized at a corner can lean without the exposed
+    // target also being at one. The shifted line must not need another peek.
+    if (!direct.cornerPeek || direct.targetUsingWallCover || direct.blockingType === "soldier") {
+      return direct;
+    }
+    for (const f of fromPeeks) {
+      if (vecEq(f, to) || map.isBlocked(f) || occupants?.some((o) => !o.isDead && vecEq(f, o.cell)) ||
+          lineTouches(f, to, [from])) {
+        continue;
+      }
+      const peek = evaluateDirect(f, to, map, occupants);
+      if (peek.status === LOS_BLOCKED || peek.targetUsingWallCover || peek.cornerPeek) {
+        continue;
+      }
+      peek.cornerPeek = true;
+      peek.peekSide = direct.peekSide;
+      peek.cornerCell = direct.cornerCell;
+      peek.shooterUsingWallCover = direct.shooterUsingWallCover;
+      return peek;
+    }
     return direct;
   }
   const targetFacing = occupants?.find((o) => !o.isDead && vecEq(o.cell, to))?.facing;
