@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
 import { useSiteSettings } from '../hooks/useSiteSettings'
-import { WindowsDownload } from './Download'
+import { WindowsDownload, WindowsDownloadDetails } from './Download'
 
 type Availability = 'checking' | 'ready' | 'offline' | 'error'
 
@@ -39,6 +39,12 @@ export function Play() {
   }, [attempt])
 
   useEffect(() => {
+    const previousTitle = document.title
+    document.title = 'Play Chain Revival'
+    return () => { document.title = previousTitle }
+  }, [])
+
+  useEffect(() => {
     if (!hash) window.scrollTo(0, 0)
   }, [hash])
 
@@ -55,43 +61,51 @@ export function Play() {
 
   return (
     <>
-      <section className="mx-auto max-w-4xl px-6 py-16 sm:py-24">
+      <section className="mx-auto max-w-[1040px] px-6 py-12 sm:py-16 lg:px-10">
         <p className="text-xs font-semibold uppercase tracking-[0.22em] text-olive-300">Public beta</p>
-        <h1 className="mt-3 font-display text-5xl uppercase text-cream sm:text-7xl">Play Now</h1>
-        <p className="mt-6 max-w-xl text-lg leading-relaxed text-mist">
-          Play Chain Revival on a computer, phone, or tablet, no install required. Use your existing account
-          for public multiplayer and saved results, or pick Play as Guest for Survival, 1v1 vs AI,
-          and invite-only Farm Fight.
+        <h1 className="mt-3 font-display text-5xl uppercase text-cream sm:text-7xl">Play Chain Revival</h1>
+        <p className="mt-4 text-base leading-relaxed text-mist">
+          Download the Windows game or play directly in your browser.
         </p>
-        <p className="mt-3 max-w-xl text-sm text-mist">
-          The first load downloads the game’s assets. On a phone, turn it sideways and use the touch toolbar.
-        </p>
-
-        <section aria-labelledby="browser-play-title" className="mt-8 rounded-lg border border-cream/15 bg-black/20 p-5 sm:p-7">
-          <h2 id="browser-play-title" className="mb-3 font-display text-3xl text-cream">Play in Browser</h2>
-          <p className="text-sm text-mist" role="status" aria-live="polite">
-            {availability === 'checking' && 'Checking if the browser build is online…'}
-            {availability === 'ready' && 'Browser build ready.'}
-            {availability === 'offline' && 'The browser beta is not available on this server yet.'}
-            {availability === 'error' && 'Could not reach the game server. Check your connection and try again.'}
-          </p>
-          <div className="mt-5 flex flex-wrap items-center gap-4">
-            {availability === 'ready' && <a href="/game/" className="btn-signal">Launch Game</a>}
-            {(availability === 'offline' || availability === 'error') && (
-              <button type="button" onClick={retry} className="btn-line">Check Again</button>
-            )}
-            {settings.download_enabled && <Link to="#windows-download" className="btn-line">Download for Windows</Link>}
-            <Link to="/how-to-play" className="text-sm text-cream underline underline-offset-4">How to Play</Link>
-          </div>
-        </section>
+        <div className={`mt-8 grid gap-5 ${settings.download_enabled ? 'md:grid-cols-2' : ''}`}>
+          {settings.download_enabled && (
+            <WindowsDownload
+              downloadUrl={settings.download_url}
+              gameVersion={settings.game_version}
+              releaseMetadata={settings.game_release}
+            />
+          )}
+          <section aria-labelledby="browser-play-title" className="relative min-w-0 border border-cream/15 bg-[#121411] p-5 sm:p-7">
+            <span className="absolute left-0 top-0 h-0.5 w-14 bg-olive" />
+            <p className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-mist">
+              <span className="h-1.5 w-1.5 rounded-full bg-olive" />
+              No install required
+            </p>
+            <h2 id="browser-play-title" className="font-display mt-3 text-4xl text-cream">Play in Browser</h2>
+            <p className="mt-3 text-sm leading-relaxed text-mist">
+              Play on a computer, phone, or tablet. Use your existing account for public multiplayer and saved results,
+              or play as a guest in Survival, 1v1 vs AI, and invite-only Farm Fight.
+            </p>
+            <p className="mt-3 text-sm leading-relaxed text-mist">
+              The first load downloads the game’s assets. On a phone, turn it sideways to use the touch toolbar.
+            </p>
+            <p className="mt-5 text-sm text-mist" role="status" aria-live="polite">
+              {availability === 'checking' && 'Checking if the browser build is online…'}
+              {availability === 'ready' && 'Browser build ready.'}
+              {availability === 'offline' && 'The browser beta is not available on this server yet.'}
+              {availability === 'error' && 'Could not reach the game server. Check your connection and try again.'}
+            </p>
+            <div className="mt-4 flex flex-wrap items-center gap-4">
+              {availability === 'ready' && <a href="/game/" className="btn-signal">Launch Game</a>}
+              {(availability === 'offline' || availability === 'error') && (
+                <button type="button" onClick={retry} className="btn-line">Check Again</button>
+              )}
+              <Link to="/how-to-play" className="text-sm text-cream underline underline-offset-4">How to Play</Link>
+            </div>
+          </section>
+        </div>
       </section>
-      {settings.download_enabled && (
-        <WindowsDownload
-          downloadUrl={settings.download_url}
-          gameVersion={settings.game_version}
-          releaseMetadata={settings.game_release}
-        />
-      )}
+      {settings.download_enabled && <WindowsDownloadDetails />}
     </>
   )
 }

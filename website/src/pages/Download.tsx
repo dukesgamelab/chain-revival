@@ -28,7 +28,6 @@ interface WindowsDownloadProps {
 }
 
 export function WindowsDownload({ downloadUrl: configuredUrl, gameVersion, releaseMetadata }: WindowsDownloadProps) {
-  const { user } = useAuth()
   const downloadUrl = String(configuredUrl ?? '').trim()
   const hasDownload = downloadUrl !== ''
   const taggedAsset = getTaggedAsset(downloadUrl)
@@ -60,58 +59,59 @@ export function WindowsDownload({ downloadUrl: configuredUrl, gameVersion, relea
   }, [downloadUrl, publishedAt, tag])
   const releaseDate = formatReleaseDate(publishedAt ?? (legacyRelease?.url === downloadUrl ? legacyRelease.date : null))
   const fileName = fileNameFromUrl(downloadUrl)
-  const bugHref = user ? '/bugs' : '/login'
-  const feedbackHref = user ? '/feedback' : '/login'
-
   const specs = [
     ['Version', version],
     ['Release date', releaseDate],
   ]
 
   return (
-    <>
-      <section id="windows-download" aria-labelledby="windows-download-title" className="scroll-mt-24 border-t border-cream/10">
-        <div className="mx-auto max-w-4xl px-6 py-12 sm:py-16">
-          <div className="relative border border-cream/15 bg-[#121411] p-5 sm:p-7">
-            <span className="absolute left-0 top-0 h-0.5 w-14 bg-olive" />
-            <p className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-mist">
-              <span className="h-1.5 w-1.5 rounded-full bg-olive" />
-              {hasDownload ? 'Latest Windows build' : 'Windows beta'}
-            </p>
-            <h2 id="windows-download-title" className="font-display mt-3 text-4xl text-cream sm:text-5xl">
-              Download for Windows
-            </h2>
-            <p className="mt-3 text-sm leading-relaxed text-mist">
-              Prefer the desktop app? Download the ZIP for Windows 10 or 11 (64-bit).
-            </p>
-            <dl className="mt-5 grid grid-cols-2 divide-x divide-cream/15 border border-cream/15">
-              {specs.map(([label, value]) => (
-                <div key={label} className="px-4 py-3">
-                  <dt className="text-[10px] font-semibold uppercase tracking-[0.18em] text-mist">{label}</dt>
-                  <dd className="mt-1.5 text-sm text-cream">{value}</dd>
-                </div>
-              ))}
-            </dl>
-
-            {hasDownload ? (
-              <a href={downloadUrl} className="btn-signal mt-6 flex w-full justify-between px-4 py-3.5">
-                <span>Download Windows Beta</span>
-                <DownloadArrow />
-              </a>
-            ) : (
-              <button type="button" disabled className="btn-signal mt-6 flex w-full cursor-not-allowed justify-between px-4 py-3.5 opacity-60">
-                <span>Download Windows Beta</span>
-                <DownloadArrow />
-              </button>
-            )}
-            <p className="mt-3 text-center text-[11px] tracking-wide text-mist">{fileName}</p>
-            {!hasDownload && (
-              <p className="mt-2 text-center text-[11px] text-mist">The build link is not published yet.</p>
-            )}
+    <section id="windows-download" aria-labelledby="windows-download-title" className="relative min-w-0 scroll-mt-24 border border-cream/15 bg-[#121411] p-5 sm:p-7">
+      <span className="absolute left-0 top-0 h-0.5 w-14 bg-olive" />
+      <p className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-mist">
+        <span className="h-1.5 w-1.5 rounded-full bg-olive" />
+        {hasDownload ? 'Latest Windows build' : 'Windows beta'}
+      </p>
+      <h2 id="windows-download-title" className="font-display mt-3 text-4xl text-cream">
+        Download Game
+      </h2>
+      <p className="mt-3 text-sm leading-relaxed text-mist">
+        Get the desktop beta for Windows 10 or 11 (64-bit). Download the ZIP, extract it, and run the game.
+      </p>
+      <dl className="mt-5 grid grid-cols-2 divide-x divide-cream/15 border border-cream/15">
+        {specs.map(([label, value]) => (
+          <div key={label} className="px-4 py-3">
+            <dt className="text-[10px] font-semibold uppercase tracking-[0.18em] text-mist">{label}</dt>
+            <dd className="mt-1.5 text-sm text-cream">{value}</dd>
           </div>
-        </div>
-      </section>
+        ))}
+      </dl>
 
+      {hasDownload ? (
+        <a href={downloadUrl} className="btn-signal mt-6 flex w-full justify-between px-4 py-3.5">
+          <span>Download Windows Beta</span>
+          <DownloadArrow />
+        </a>
+      ) : (
+        <button type="button" disabled className="btn-signal mt-6 flex w-full cursor-not-allowed justify-between px-4 py-3.5 opacity-60">
+          <span>Download Windows Beta</span>
+          <DownloadArrow />
+        </button>
+      )}
+      <p className="mt-3 text-center text-[11px] tracking-wide text-mist">{fileName}</p>
+      {!hasDownload && (
+        <p className="mt-2 text-center text-[11px] text-mist">The build link is not published yet.</p>
+      )}
+    </section>
+  )
+}
+
+export function WindowsDownloadDetails() {
+  const { user } = useAuth()
+  const bugHref = user ? '/bugs' : '/login'
+  const feedbackHref = user ? '/feedback' : '/login'
+
+  return (
+    <>
       <section className="border-t border-cream/10">
         <div className="mx-auto grid max-w-4xl gap-6 px-6 py-12 md:grid-cols-2">
           <article className="border border-cream/15 bg-black/25 p-6 sm:p-8">
