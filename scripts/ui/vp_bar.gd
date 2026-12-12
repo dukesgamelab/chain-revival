@@ -8,15 +8,17 @@ var _rows: Array[Dictionary] = []
 
 
 func _ready() -> void:
-	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_theme_stylebox_override("panel", CocUiTheme.panel_style())
 	var margin := MarginContainer.new()
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.add_theme_constant_override("margin_left", 6)
 	margin.add_theme_constant_override("margin_top", 2)
 	margin.add_theme_constant_override("margin_right", 6)
 	margin.add_theme_constant_override("margin_bottom", 2)
 	add_child(margin)
 	_vbox = VBoxContainer.new()
+	_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_vbox.add_theme_constant_override("separation", 2)
 	margin.add_child(_vbox)
 	visible = false
@@ -46,16 +48,20 @@ func set_vp_data(vp_entries: Array) -> void:
 
 func _add_row() -> void:
 	var col := VBoxContainer.new()
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_theme_constant_override("separation", 1)
 
 	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 4)
 
 	var dot := ColorRect.new()
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dot.custom_minimum_size = Vector2(10, 10)
 	row.add_child(dot)
 
 	var label := Label.new()
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.add_theme_font_size_override("font_size", 10)
 	label.add_theme_color_override("font_color", Color(0, 0, 0, 1))
 	row.add_child(label)
@@ -63,12 +69,14 @@ func _add_row() -> void:
 	col.add_child(row)
 
 	var bar_bg := ColorRect.new()
+	bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar_bg.custom_minimum_size = Vector2(100, 4)
 	bar_bg.color = Color(0.2, 0.2, 0.2, 0.8)
 	bar_bg.visible = false
 	col.add_child(bar_bg)
 
 	var bar_fill := ColorRect.new()
+	bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar_fill.custom_minimum_size = Vector2(0, 4)
 	bar_fill.position = Vector2.ZERO
 	bar_bg.add_child(bar_fill)

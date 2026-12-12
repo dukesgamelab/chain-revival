@@ -16,6 +16,9 @@ import {
   type MatchOptions,
 } from "./match";
 import { getUserId } from "./supabase_auth";
+import { guestSessions, GUEST_PLAY_ENABLED } from "./guest_sessions";
+import { enterGuestRoom, type GuestRoom } from "./guest_rooms";
+import { SoloSession } from "./solo_session";
 import {
   type ClientRecord,
   type SideName,
@@ -54,6 +57,13 @@ import {
   END_CAUSE_EXTERMINATION,
   END_CAUSE_FORFEIT,
 } from "./scenario_rules";
+
+import { announceMultiplayer, matchLobby, startLobbyAnnouncements } from "./discord_feeds";
+import type { PublicGame } from "./public_lobbies";
+import { startSurvivalAnnouncements } from "./discord_survival";
+import { startSurvivalScorePersistence } from "./survival_scores";
+import { allowSocketRequest, BROWSER_SOCKET_PATH, serveBrowserGame } from "./browser_game";
+import { handleLiveGamesHttp } from "./live_games_http";
 
 const PORT = parseInt(process.env.PORT ?? "3000", 10);
 let match = new LocalMatch();
@@ -199,7 +209,21 @@ function handleMatchEnded(info: MatchEndedInfo): void {
 
 /** Wire the match-ended callback on a fresh match instance. */
 function wireMatchCallbacks(m: LocalMatch): void {
-  m.onMatchEnded = handleMatchEnded;
+  let publicLobby: Promise<PublicGame | null> | undefined;
+  m.onMatchStarted = () => {
+    if (isTrainingMatch || isRegimentalMatch) return;
+    publicLobby = matchLobby(getAssignedClients());
+    void publicLobby.then(game => { if (game) announceMultiplayer("start", game); });
+  };
+  m.onMatchEnded = info => {
+    void publicLobby?.then(game => {
+      if (!game) return;
+      const winner = info.winner === WINNER_USA ? "USA wins"
+        : info.winner === WINNER_GERMANY ? "Germany wins" : "Draw";
+      announceMultiplayer("result", game, `${winner} · USA ${info.usaTotalPoints} – Germany ${info.germanyTotalPoints}`);
+    });
+    handleMatchEnded(info);
+  };
 }
 
 /** Reset to a fresh match when the previous one has ended. */
@@ -304,7 +328,7 @@ function publishLobbyDisconnect(record: ClientRecord | undefined): void {
   }
 }
 
-async function handleMessage(ws: WebSocket, clientId: string, raw: string): Promise<void> {
+async function handleMessage(ws: WebSocket, clientId: string, raw: string, browser = false): Promise<void> {
   const message = safeParseJson(raw);
   if (message === null) {
     console.log("Message is not valid JSON object");
@@ -317,6 +341,12 @@ async function handleMessage(ws: WebSocket, clientId: string, raw: string): Prom
   }
 
   if (message.type === "hello") {
+    if (browser && getClient(clientId)?.userId) return;
+    if (browser && (message.devGuestId || typeof message.authToken !== "string" || !getUserId(message.authToken))) {
+      sendJson(ws, { type: "browser_auth_rejected", reason: "Sign in again to join regular multiplayer." });
+      setTimeout(() => ws.close(1008, "Browser account required"), 300).unref();
+      return;
+    }
     ensureFreshMatch();
     const clientName =
       typeof message.clientName === "string" ? message.clientName : "Unknown client";
@@ -366,6 +396,12 @@ async function handleMessage(ws: WebSocket, clientId: string, raw: string): Prom
       userId = getUserId(message.authToken);
       if (userId !== null) {
         const flags = await getPlayerFlags(userId);
+        if (ws.readyState !== ws.OPEN || !getClient(clientId)) return;
+        if (browser && !flags) {
+          sendJson(ws, { type: "browser_auth_rejected", reason: "Could not verify your player profile. Try signing in again." });
+          setTimeout(() => ws.close(1008, "Browser account unavailable"), 300).unref();
+          return;
+        }
 
         if (flags?.is_banned) {
           const banReason = flags.ban_reason ?? "No reason provided";
@@ -629,6 +665,7 @@ async function handleMessage(ws: WebSocket, clientId: string, raw: string): Prom
     }
 
     const record = getClient(clientId);
+    if (browser && !record?.userId) return;
     if (record?.userId) {
       const existing = getClientByUserId(record.userId);
       if (existing && existing.clientId !== clientId && existing.assignedSide !== null) {
@@ -825,6 +862,7 @@ const MIME_TYPES: Record<string, string> = {
 };
 
 const WEBSITE_DIR = resolve(__dirname, "../../website/dist");
+const BROWSER_GAME_DIR = resolve(process.env.WEB_GAME_DIR ?? resolve(__dirname, "../../build/web"));
 const BUILDS_DIR = resolve(__dirname, "../../builds");
 const hasWebsite = existsSync(WEBSITE_DIR);
 const hasBuilds = existsSync(BUILDS_DIR);
@@ -838,19 +876,22 @@ if (hasBuilds) {
 }
 
 async function serveStatic(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) {
+  if (await serveBrowserGame(req, res, BROWSER_GAME_DIR)) return;
+  if (await handleLiveGamesHttp(req, res)) return;
   if (await handleDevLobbyHttp(req, res)) {
     return;
   }
-  const url = req.url ?? "/";
+  // Match the request pathname so cache-busting parameters do not become part of a filename.
+  const pathname = req.url?.split("?", 1)[0] || "/";
 
-  if (url === "/health") {
+  if (pathname === "/health") {
     res.writeHead(200, { "Content-Type": "text/plain" });
     res.end("ok");
     return;
   }
 
-  if (hasBuilds && url.startsWith("/builds/")) {
-    const buildFile = join(BUILDS_DIR, url.slice("/builds/".length));
+  if (hasBuilds && pathname.startsWith("/builds/")) {
+    const buildFile = join(BUILDS_DIR, pathname.slice("/builds/".length));
     try {
       const realPath = realpathSync(buildFile);
       if (!realPath.startsWith(realpathSync(BUILDS_DIR) + sep)) {
@@ -883,10 +924,10 @@ async function serveStatic(req: import("node:http").IncomingMessage, res: import
   }
 
   let filePath: string;
-  if (url === "/" || url === "/index.html") {
+  if (pathname === "/" || pathname === "/index.html") {
     filePath = join(WEBSITE_DIR, "index.html");
   } else {
-    filePath = join(WEBSITE_DIR, url);
+    filePath = join(WEBSITE_DIR, pathname);
   }
 
   try {
@@ -925,7 +966,11 @@ async function serveStatic(req: import("node:http").IncomingMessage, res: import
 // HTTP server handles website + health checks; WebSocket upgrades attach to it.
 const httpServer = createServer(serveStatic);
 
-const wss = new WebSocketServer({ server: httpServer, maxPayload: 64 * 1024 });
+const wss = new WebSocketServer({
+  server: httpServer,
+  maxPayload: 64 * 1024,
+  verifyClient: ({ req }: { req: import("node:http").IncomingMessage }) => allowSocketRequest(req),
+});
 
 httpServer.listen(PORT, HOST, () => {
   console.log(`Chain Revival multiplayer server running on ws://${HOST}:${PORT}`);
@@ -933,22 +978,84 @@ httpServer.listen(PORT, HOST, () => {
     ? "Dev guests enabled. Guest identities are accepted and are not written to Supabase."
     : "Dev guests disabled. Set ALLOW_DEV_GUESTS=1 to test with local guest clients.");
   console.log(`Authoritative match ${MATCH_ID} ready`);
+  startLobbyAnnouncements();
+  startSurvivalAnnouncements();
+  startSurvivalScorePersistence();
   if (HOST === "0.0.0.0") {
     console.log("LAN enabled — other machines can connect using this PC's IP address.");
   }
   finishAllLobbies().catch(err => console.error("[Startup] Lobby cleanup failed:", err));
 });
 
-wss.on("connection", (ws: WebSocket) => {
+wss.on("connection", (ws: WebSocket, request) => {
   const clientId = randomUUID();
-  registerClient(ws, clientId);
+  const browser = request.url?.split("?", 1)[0] === BROWSER_SOCKET_PATH;
+  let soloSession: SoloSession | null = null;
+  let humanRegistered = false;
+  let guestRoom: GuestRoom | null = null;
+  let guestSessionRequested = false;
   console.log("Client connected (%s)", clientId);
 
   ws.on("message", (data: RawData) => {
-    handleMessage(ws, clientId, data.toString());
+    if (ws.readyState !== ws.OPEN || guestSessionRequested) return;
+    const raw = data.toString();
+    if (humanRegistered) {
+      if (browser && !getClient(clientId)?.userId) return;
+      void handleMessage(ws, clientId, raw, browser);
+      return;
+    }
+    const message = safeParseJson(raw);
+    if (!message) return;
+    if (guestRoom) {
+      guestRoom.handle(clientId, message);
+      return;
+    }
+    if (soloSession) {
+      soloSession.handle(message);
+      return;
+    }
+    if (message.type === "guest_session") {
+      guestSessionRequested = true;
+      const guest = guestSessions.issue(request.socket.remoteAddress ?? "unknown");
+      if (guest) sendJson(ws, { type: "guest_session", name: guest.name, token: guest.token });
+      else sendJson(ws, { type: "guest_rejected", reason: GUEST_PLAY_ENABLED
+        ? "Guest sign-in is busy. Try again later." : "Guest play is not enabled on this server." });
+      // Godot discards pending data if it observes a close frame in the same poll.
+      const timer = setTimeout(() => ws.close(1000, "Guest session request complete"), 2000);
+      timer.unref();
+      ws.once("close", () => clearTimeout(timer));
+      return;
+    }
+    if (message.type === "hello" && "guestRoom" in message) {
+      guestRoom = enterGuestRoom(ws, clientId, message);
+      if (!guestRoom) guestSessionRequested = true; // Never fall back to the public match.
+      return;
+    }
+    if (message.type === "hello" && "soloMode" in message) {
+      soloSession = new SoloSession(ws, clientId);
+      void soloSession.start(message);
+      return;
+    }
+    if ("guestToken" in message) {
+      sendJson(ws, { type: "guest_rejected", reason: "Guest sessions cannot enter ranked multiplayer." });
+      ws.close(1008, "Guest session not permitted here");
+      return;
+    }
+    if (browser && message.type !== "hello" && message.type !== "ping") return;
+    if (message.type !== "ping") {
+      registerClient(ws, clientId);
+      humanRegistered = true;
+    }
+    void handleMessage(ws, clientId, raw, browser);
   });
 
   ws.on("close", () => {
+    if (guestRoom) { guestRoom.disconnect(clientId); return; }
+    if (soloSession) {
+      soloSession.dispose();
+      return;
+    }
+    if (!humanRegistered) return;
     const record = getClient(clientId);
     publishLobbyDisconnect(record);
     const disconnectedSide = record?.assignedSide ?? null;

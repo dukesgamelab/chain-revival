@@ -139,10 +139,10 @@ Not every commit is a release. Releases are for milestones players should get:
 
 1. Bump `BuildConfig.VERSION` in `scripts/core/build_config.gd`
 2. Commit and push to `main`
-3. Trigger: `gh workflow run build-and-sign.yml --ref main -f version=0.22.0-alpha`
+3. Trigger: `gh workflow run build-and-sign.yml --ref main -f version=0.22.14-beta`
 4. CI builds the exe (~2 min), creates and auto-publishes a GitHub Release
 5. If `SUPABASE_SERVICE_ROLE_KEY` secret is set: CI auto-updates `game_version` and `download_url` in Supabase
-6. If secret is NOT set: manually update in website admin. Download URL format: `https://github.com/dukesgamelab/chain-revival/releases/download/vX.Y.Z-alpha/ChainRevival-X.Y.Z-alpha.zip`
+6. If secret is NOT set: manually update in website admin. Download URL format: `https://github.com/dukesgamelab/chain-revival/releases/download/vX.Y.Z-beta/ChainRevival-X.Y.Z-beta.zip`
 
 ### Local Release (fallback)
 

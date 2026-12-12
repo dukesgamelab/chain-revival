@@ -78,7 +78,7 @@ export function finalHitChance(
   let moveApproachMult = 1;
   const inCover = los.coverType === COVER_MODERATE || los.coverType === COVER_COMPLETE;
   if (inCover) {
-    coverMult = coverMultiplierForRange(dist);
+    coverMult = coverMultiplierForRange(dist, los.coverType);
     chance = base * coverMult;
   } else {
     openGroundMult = OPEN_GROUND_HIT_MULT;

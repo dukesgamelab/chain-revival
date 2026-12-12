@@ -56,6 +56,8 @@ var _channel_messages: Dictionary = {}
 ## Whisper messages (shown in all tabs)
 var _whisper_messages: Array = []
 var _seen_ids: Dictionary = {}
+## Local MM/DD/YY of the last rendered chat message (for date dividers)
+var _last_rendered_date: String = ""
 
 ## Per-channel unread counts: { channel_id: int }
 var _channel_unread: Dictionary = {}
@@ -805,14 +807,14 @@ func _fetch_history() -> void:
 	if _active_channel_id.is_empty():
 		return
 	_fetch_busy = true
-	var url := "%s/rest/v1/chat_messages?channel_id=eq.%s&order=created_at.asc&limit=50&select=id,display_name,message,created_at,user_id,channel_id,is_whisper,whisper_to" % [SupabaseAuth.SUPABASE_URL, _active_channel_id]
+	var url := "%s/rest/v1/chat_messages?channel_id=eq.%s&order=created_at.desc&limit=50&select=id,display_name,message,created_at,user_id,channel_id,is_whisper,whisper_to" % [SupabaseAuth.SUPABASE_URL, _active_channel_id]
 	_http_fetch.request(url, _bearer_headers(), HTTPClient.METHOD_GET)
 
 
 func _fetch_whisper_history() -> void:
 	if not SupabaseAuth.is_signed_in:
 		return
-	var url := "%s/rest/v1/chat_messages?is_whisper=eq.true&order=created_at.asc&limit=50&select=id,display_name,message,created_at,user_id,channel_id,is_whisper,whisper_to" % SupabaseAuth.SUPABASE_URL
+	var url := "%s/rest/v1/chat_messages?is_whisper=eq.true&order=created_at.desc&limit=50&select=id,display_name,message,created_at,user_id,channel_id,is_whisper,whisper_to" % SupabaseAuth.SUPABASE_URL
 	_http_whispers.request(url, _bearer_headers(), HTTPClient.METHOD_GET)
 
 
@@ -820,6 +822,7 @@ func _on_whispers_response(_result: int, response_code: int, _headers: PackedStr
 	if response_code != 200:
 		return
 	var parsed := _parse_body_array(body)
+	parsed.reverse()
 	var lookup_ids: Array[String] = []
 	for msg_dict in parsed:
 		_apply_single_message(msg_dict as Dictionary, true)
@@ -860,6 +863,7 @@ func _on_fetch_response(result: int, response_code: int, _headers: PackedStringA
 	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
 		return
 	var parsed := _parse_body_array(body)
+	parsed.reverse()
 	for msg_dict in parsed:
 		_apply_single_message(msg_dict as Dictionary, true)
 	_refresh_message_display()
@@ -919,6 +923,7 @@ func _apply_single_message(msg: Dictionary, is_history: bool) -> void:
 func _refresh_message_display() -> void:
 	for child in _chat_messages_container.get_children():
 		child.queue_free()
+	_last_rendered_date = ""
 
 	var channel_msgs: Array = _channel_messages.get(_active_channel_id, [])
 	var all_msgs: Array = []
@@ -937,6 +942,7 @@ func _render_message(msg: Dictionary) -> void:
 	var sender: String = TextUtils.escape_bbcode(msg.get("display_name", "???"))
 	var text: String = TextUtils.escape_bbcode(msg.get("message", ""))
 	var timestamp_str: String = msg.get("created_at", "")
+	_maybe_insert_date_divider(timestamp_str)
 	var time_display := _format_chat_time(timestamp_str)
 	var is_whisper: bool = msg.get("is_whisper", false)
 
@@ -993,6 +999,7 @@ func _clear_messages() -> void:
 	_channel_messages.clear()
 	_whisper_messages.clear()
 	_channel_unread.clear()
+	_last_rendered_date = ""
 	for child in _chat_messages_container.get_children():
 		child.queue_free()
 
@@ -1161,6 +1168,47 @@ func _on_delete_channel_response(_result: int, response_code: int, _headers: Pac
 # ─────────────────────────────────────────────────────────────────────────
 # Time formatting
 # ─────────────────────────────────────────────────────────────────────────
+
+func _maybe_insert_date_divider(iso_timestamp: String) -> void:
+	var date_str := _format_chat_date(iso_timestamp)
+	if date_str.is_empty() or date_str == _last_rendered_date:
+		return
+	_last_rendered_date = date_str
+	var divider := RichTextLabel.new()
+	divider.bbcode_enabled = true
+	divider.fit_content = true
+	divider.scroll_active = false
+	divider.add_theme_font_size_override("normal_font_size", 18)
+	divider.text = "[center]---- %s ----[/center]" % date_str
+	_chat_messages_container.add_child(divider)
+
+
+func _format_chat_date(iso_timestamp: String) -> String:
+	if iso_timestamp.is_empty():
+		return ""
+	var t_pos := iso_timestamp.find("T")
+	if t_pos < 0:
+		return ""
+	var date_parts := iso_timestamp.substr(0, t_pos).split("-")
+	if date_parts.size() < 3:
+		return ""
+	var time_parts := iso_timestamp.substr(t_pos + 1, 8).split(":")
+	if time_parts.size() < 2:
+		return ""
+	var second := int(time_parts[2]) if time_parts.size() >= 3 else 0
+	var unix := Time.get_unix_time_from_datetime_dict({
+		"year": int(date_parts[0]),
+		"month": int(date_parts[1]),
+		"day": int(date_parts[2]),
+		"hour": int(time_parts[0]),
+		"minute": int(time_parts[1]),
+		"second": second,
+	})
+	var tz_info := Time.get_time_zone_from_system()
+	var offset_sec: int = int(tz_info.get("bias", 0)) * 60
+	var dt := Time.get_datetime_dict_from_unix_time(unix + offset_sec)
+	return "%02d/%02d/%02d" % [dt.month, dt.day, dt.year % 100]
+
 
 func _format_chat_time(iso_timestamp: String) -> String:
 	if iso_timestamp.is_empty():

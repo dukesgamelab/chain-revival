@@ -615,7 +615,7 @@ export function Admin() {
                   type="text"
                   value={settings.game_version}
                   onChange={e => updateSetting('game_version', e.target.value)}
-                  placeholder="0.1.0-alpha"
+                  placeholder="0.22.14-beta"
                   className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white outline-none focus:ring-2 focus:ring-sky-500 placeholder-slate-600 font-mono"
                 />
               </div>

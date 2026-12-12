@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cornerPeekCells, cornerWatchFacing, evaluate, LOS_BLOCKED, type LosOccupant } from "../src/los";
+import { GameState } from "../src/game_state";
+import { resolveShot } from "../src/combat_system";
+import { towardCell } from "../src/facing";
 import { MapData } from "../src/map_data";
 import { COVER_MODERATE } from "../src/map_objects";
-import { POSITION_UP, vec, type Vec2i } from "../src/types";
+import { POSITION_UP, TEAM_GERMANY, TEAM_USA, vec, type Vec2i } from "../src/types";
 
 // Building perimeter x 10..20, y 10..14; front wall is row 14.
 function buildingMap(): MapData {
@@ -32,7 +35,13 @@ test("corner to corner: soldiers at both ends of a wall can trade fire", () => {
   assert.notEqual(ab.status, LOS_BLOCKED);
   assert.equal(ab.targetUsingWallCover, false);
   assert.equal(ab.coverType, COVER_MODERATE, "target leaning out is half exposed");
-  assert.notEqual(evaluate(b, a, map, occ).status, LOS_BLOCKED);
+  assert.ok(ab.cornerPeekFrom || ab.cornerPeekTo, "the winning shifted endpoints are retained");
+  const ba = evaluate(b, a, map, occ);
+  assert.notEqual(ba.status, LOS_BLOCKED);
+  assert.ok(ba.cornerPeekFrom || ba.cornerPeekTo);
+  for (const peek of [ab, ba]) {
+    if (peek.cornerPeekFrom) assert.notEqual(peek.peekSide, 0);
+  }
 });
 
 test("corner hugger facing away stays protected", () => {
@@ -109,4 +118,44 @@ test("target facing the doorway leans out and can be hit, with moderate cover", 
 test("straight shot out of the doorway is unaffected", () => {
   const map = doorMap();
   assert.notEqual(evaluate(vec(24, 40), vec(24, 45), map, null).status, LOS_BLOCKED);
+});
+
+
+const farmCorner = vec(19, 32);
+const farmOpen = vec(23, 31);
+const farmPeek = vec(19, 31);
+
+test("Farm Fight: a single corner shooter can fire at an exposed target", () => {
+  const map = MapData.loadFromRepo("ff_farm");
+  assert.deepEqual(cornerPeekCells(farmOpen, map), []);
+  assert.ok(cornerPeekCells(farmCorner, map).some(c => c.x === farmPeek.x && c.y === farmPeek.y));
+  const state = new GameState(map);
+  for (const soldier of state.soldiers) soldier.isDead = true;
+  const a = state.getSoldier(TEAM_USA, 1)!;
+  const b = state.getSoldier(TEAM_GERMANY, 1)!;
+  a.isDead = b.isDead = false;
+  a.gridPosition = farmCorner;
+  b.gridPosition = farmOpen;
+  a.facing = towardCell(farmCorner, farmOpen);
+  b.facing = towardCell(farmOpen, farmCorner);
+  a.assignWeapon("m1_garand", true);
+  a.fireReadyAfterMsec = 1;
+  state.clock.consumeRealtime(500, () => {});
+  const shot = resolveShot(state, a, b, false);
+  assert.equal(shot.fired, true);
+  assert.equal(shot.cornerPeek, true);
+  assert.deepEqual(shot.cornerCell, vec(20, 32));
+  assert.deepEqual(shot.cornerPeekFrom, farmPeek);
+  assert.equal(shot.cornerPeekTo, undefined, "exposed target never leans");
+  assert.notEqual(shot.peekSide, 0);
+  assert.deepEqual(a.gridPosition, farmCorner, "a peek does not move the soldier");
+});
+
+test("Farm Fight: a soldier or solid wall still stops the shifted line", () => {
+  const map = MapData.loadFromRepo("ff_farm");
+  const aim = towardCell(farmCorner, farmOpen);
+  assert.equal(evaluate(farmCorner, farmOpen, map, [occupant(farmPeek, aim)]).status, LOS_BLOCKED);
+  assert.equal(evaluate(farmCorner, farmOpen, map, [occupant(vec(21, 31), aim)]).status, LOS_BLOCKED);
+  map.placeObject(vec(21, 31), "wall_straight", "SWAL");
+  assert.equal(evaluate(farmCorner, farmOpen, map).status, LOS_BLOCKED);
 });

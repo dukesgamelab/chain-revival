@@ -1,5 +1,5 @@
 extends Control
-## Startup screen: Single Player / Multiplayer (+ optional Dev tools).
+## Startup screen: online modes, tutorial, and optional developer tools.
 
 const MAIN_SCENE := "res://scenes/main.tscn"
 const AUTH_SCREEN_SCENE := "res://scenes/auth_screen.tscn"
@@ -14,6 +14,7 @@ const MatchConfigClass := preload("res://scripts/core/match_config.gd")
 const MatchConfigStoreClass := preload("res://scripts/core/match_config_store.gd")
 const AutoUpdaterClass := preload("res://scripts/network/auto_updater.gd")
 const DevGuestScript := preload("res://scripts/network/dev_guest.gd")
+const JoinLink := preload("res://scripts/network/lobby_join_link.gd")
 
 @onready var _single_player_button: Button = $Center/Panel/Margin/VBox/SinglePlayerButton
 @onready var _multiplayer_button: Button = $Center/Panel/Margin/VBox/MultiplayerButton
@@ -32,8 +33,15 @@ var _update_progress_label: Label
 
 
 var _sign_in_label: Label
+var _online_solo_buttons: VBoxContainer
+var _solo_buttons: Array[Button] = []
+var _guest_button: Button
 
 func _ready() -> void:
+	if JoinLink.duplicate_activation:
+		OS.alert("Chain Revival is already open. Use the room code from the website, or close the other window and open the link again.", "Join Lobby")
+		get_tree().quit()
+		return
 	CocUiTheme.apply_to(self)
 	_single_player_button.pressed.connect(_on_single_player_pressed)
 	_multiplayer_button.pressed.connect(_on_multiplayer_pressed)
@@ -47,7 +55,11 @@ func _ready() -> void:
 	_add_sign_in_button()
 	if BuildConfig.is_survival_playtest():
 		_apply_survival_playtest_menu()
+	else:
+		_apply_legacy_menu_visibility()
 	_add_auth_ui()
+	_add_online_solo_buttons()
+	_add_guest_button()
 	_hide_dev_tools_unless_signed_in()
 	_add_lan_button()
 	_add_dev_guest_button()
@@ -55,8 +67,308 @@ func _ready() -> void:
 	_add_version_label()
 	_add_settings_button()
 	_add_quit_button()
-	_show_first_launch_hint()
-	_check_for_updates()
+	if JoinLink.pending_lobby_id.is_empty():
+		if not TouchBrowser.is_active():
+			_show_first_launch_hint()
+	else:
+		_add_linked_lobby_button()
+	if TouchBrowser.is_active():
+		_layout_touch_menu()
+	if not OS.has_feature("web"):
+		_check_for_updates()
+
+
+## Keep the offline simulation available for editor comparisons without
+## advertising it in the Windows or browser player menus.
+static func _legacy_offline_enabled() -> bool:
+	return OS.has_feature("editor") and OS.get_cmdline_user_args().has("--legacy-offline")
+
+
+func _apply_legacy_menu_visibility() -> void:
+	var enabled := _legacy_offline_enabled()
+	for button in [_single_player_button, _survival_mode_button, _offline_quick_button, _offline_quick_ai_button]:
+		button.visible = enabled
+
+
+func _layout_touch_menu() -> void:
+	var menu: VBoxContainer = $Center/Panel/Margin/VBox
+	var margin: MarginContainer = $Center/Panel/Margin
+	for side in ["top", "bottom", "left", "right"]:
+		margin.add_theme_constant_override("margin_" + side, 14)
+	menu.add_theme_constant_override("separation", 7)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 7)
+	menu.add_child(grid)
+	menu.move_child(grid, _single_player_button.get_index())
+	var buttons: Array = []
+	if _guest_button != null:
+		buttons.append(_guest_button)
+	buttons.append(_multiplayer_button)
+	if _online_solo_buttons != null:
+		buttons.append_array(_online_solo_buttons.get_children())
+	for child in menu.get_children():
+		if child is Button and child.visible and not buttons.has(child):
+			buttons.append(child)
+	for entry in buttons:
+		var button := entry as Button
+		button.reparent(grid, false)
+		button.custom_minimum_size = Vector2(370, 66)
+		button.add_theme_font_size_override("font_size", 24)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if _online_solo_buttons != null:
+		_online_solo_buttons.hide()
+
+
+func _style_touch_dialog(dialog: AcceptDialog, buttons: Array[Button] = []) -> void:
+	if not TouchBrowser.is_active():
+		return
+	for button in buttons + [dialog.get_ok_button()]:
+		button.add_theme_font_size_override("font_size", 24)
+
+
+func _add_online_solo_buttons() -> void:
+	if BuildConfig.is_survival_playtest():
+		return
+	var vbox := _survival_mode_button.get_parent()
+	_online_solo_buttons = VBoxContainer.new()
+	_online_solo_buttons.add_theme_constant_override("separation", 10)
+	vbox.add_child(_online_solo_buttons)
+	vbox.move_child(_online_solo_buttons, _single_player_button.get_index())
+	_add_online_solo_button(
+		"Survival - Online (Preview)", "survival",
+		"One wave on the server. No difficulty picker or recurring waves yet.",
+	)
+	_add_online_solo_button("1v1 vs AI - Online", "bot_1v1")
+
+
+func _add_online_solo_button(label_text: String, solo_mode: String, tooltip := "") -> void:
+	var button := Button.new()
+	button.text = label_text
+	button.tooltip_text = tooltip
+	button.custom_minimum_size = Vector2(400, 44)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.add_theme_font_size_override("font_size", 20)
+	button.pressed.connect(_on_online_solo_pressed.bind(solo_mode))
+	_online_solo_buttons.add_child(button)
+	_solo_buttons.append(button)
+
+
+func _add_guest_button() -> void:
+	if BuildConfig.is_survival_playtest() or DevGuestScript.is_enabled():
+		return
+	var menu := _multiplayer_button.get_parent()
+	_guest_button = Button.new()
+	_guest_button.text = "Play as Guest"
+	_guest_button.custom_minimum_size.y = 44.0
+	_guest_button.add_theme_font_size_override("font_size", 20)
+	_guest_button.pressed.connect(_on_guest_pressed)
+	menu.add_child(_guest_button)
+	menu.move_child(_guest_button, _multiplayer_button.get_index() + 1)
+
+
+func _on_guest_pressed() -> void:
+	if SupabaseAuth.is_banned:
+		_show_ban_notice()
+		return
+	_set_buttons_enabled(false)
+	var error := await NetworkClient.ensure_guest_session()
+	_set_buttons_enabled(true)
+	if not error.is_empty():
+		_show_online_error(error)
+		return
+	var dialog := AcceptDialog.new()
+	dialog.title = "Play as Guest"
+	dialog.dialog_text = "Playing as %s. Scores and progress are not saved." % NetworkClient.guest_display_name
+	dialog.get_ok_button().text = "Close"
+	_style_touch_dialog(dialog, [
+		dialog.add_button("Survival", true, "survival"),
+		dialog.add_button("1v1 vs AI", true, "bot_1v1"),
+		dialog.add_button("Multiplayer", true, "multiplayer"),
+	])
+	CocUiTheme.apply_to(dialog)
+	add_child(dialog)
+	dialog.custom_action.connect(func(mode: String):
+		dialog.hide()
+		dialog.queue_free()
+		if mode == "multiplayer":
+			_show_guest_multiplayer()
+		else:
+			_on_online_solo_pressed(mode, true)
+	)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered()
+
+
+func _show_guest_multiplayer() -> void:
+	var dialog := AcceptDialog.new()
+	dialog.title = "Guest Multiplayer"
+	dialog.get_ok_button().text = "Close"
+	var content := VBoxContainer.new()
+	content.custom_minimum_size.x = 400
+	content.add_theme_constant_override("separation", 10)
+	dialog.add_child(content)
+	var info := Label.new()
+	info.text = "Farm Fight 1v1 (unranked). Host or enter a friend's code."
+	content.add_child(info)
+	var code_input := LineEdit.new()
+	code_input.name = "GuestCodeInput"
+	code_input.placeholder_text = "Invite code"
+	code_input.max_length = 16
+	content.add_child(code_input)
+	_style_touch_dialog(dialog, [dialog.add_button("Host", true, "host"), dialog.add_button("Join", true, "join")])
+	if TouchBrowser.is_active():
+		code_input.custom_minimum_size.y = 66
+		code_input.add_theme_font_size_override("font_size", 28)
+		code_input.text_submitted.connect(func(_code: String): dialog.custom_action.emit("join"))
+	CocUiTheme.apply_to(dialog)
+	add_child(dialog)
+	dialog.custom_action.connect(func(action: String):
+		var code := code_input.text.strip_edges().to_upper()
+		if action == "join":
+			var format := RegEx.new()
+			format.compile("^[0-9A-F]{16}$")
+			if format.search(code) == null:
+				info.text = "Enter the full 16-character invite code."
+				return
+		dialog.hide()
+		dialog.queue_free()
+		_open_guest_room("host" if action == "host" else code)
+	)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(670, 235) if TouchBrowser.is_active() else Vector2i(540, 180))
+
+
+func _open_guest_room(room_request: String) -> void:
+	_set_buttons_enabled(false)
+	GameModeManager.set_mode(GameMode.LOCAL_MULTIPLAYER)
+	var error := await NetworkClient.connect_guest_room(room_request)
+	if not error.is_empty():
+		_finish_guest_room_wait(error)
+		return
+	var dialog := AcceptDialog.new()
+	dialog.title = "Unranked Guest Room"
+	dialog.get_ok_button().text = "Cancel"
+	var content := VBoxContainer.new()
+	content.custom_minimum_size.x = 365
+	content.add_theme_constant_override("separation", 10)
+	dialog.add_child(content)
+	var info := Label.new()
+	info.text = "Waiting for your opponent. Share this invite code:"
+	content.add_child(info)
+	var code_box := LineEdit.new()
+	code_box.text = NetworkClient.guest_room_code
+	code_box.editable = false
+	content.add_child(code_box)
+	_style_touch_dialog(dialog, [dialog.add_button("Copy Code", true, "copy")])
+	if TouchBrowser.is_active():
+		code_box.custom_minimum_size.y = 66.0
+		code_box.add_theme_font_size_override("font_size", 28)
+		code_box.focus_entered.connect(code_box.select_all)
+	CocUiTheme.apply_to(dialog)
+	add_child(dialog)
+	dialog.custom_action.connect(func(_action: String): DisplayServer.clipboard_set(code_box.text))
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(670, 235) if TouchBrowser.is_active() else Vector2i(540, 180))
+	while is_instance_valid(dialog) and not dialog.is_queued_for_deletion():
+		if not NetworkClient.guest_room_error.is_empty():
+			error = NetworkClient.guest_room_error
+			break
+		if not NetworkClient.is_connected_to_server():
+			error = "Lost connection to the guest room."
+			break
+		if NetworkClient.match_ready_received and not NetworkClient.last_snapshot.is_empty():
+			dialog.queue_free()
+			get_tree().call_deferred("change_scene_to_file", MAIN_SCENE)
+			return
+		await get_tree().process_frame
+	if is_instance_valid(dialog):
+		dialog.queue_free()
+	_finish_guest_room_wait(error)
+
+
+func _finish_guest_room_wait(error: String) -> void:
+	NetworkClient.send_leave_match()
+	NetworkClient.disconnect_from_server()
+	GameModeManager.set_mode(GameMode.OFFLINE_DEV)
+	_set_buttons_enabled(true)
+	if not error.is_empty():
+		_show_online_error(error)
+
+
+func _on_online_solo_pressed(solo_mode: String, as_guest := false) -> void:
+	if not as_guest and not SupabaseAuth.is_signed_in and not DevGuestScript.is_enabled():
+		_show_solo_access_options(solo_mode)
+		return
+	_set_buttons_enabled(false)
+	GameModeManager.set_mode(GameMode.LOCAL_MULTIPLAYER)
+	var error := await NetworkClient.start_solo_and_wait(solo_mode, as_guest)
+	if error.is_empty():
+		get_tree().change_scene_to_file(MAIN_SCENE)
+		return
+	NetworkClient.disconnect_from_server()
+	GameModeManager.set_mode(GameMode.OFFLINE_DEV)
+	_set_buttons_enabled(true)
+	_show_online_error(error)
+
+
+func _show_solo_access_options(solo_mode: String) -> void:
+	var dialog := AcceptDialog.new()
+	dialog.title = "Survival - Online (Preview)" if solo_mode == "survival" else "1v1 vs AI - Online"
+	dialog.dialog_text = "Sign in with your account or play this match as a guest."
+	dialog.get_ok_button().text = "Cancel"
+	_style_touch_dialog(dialog, [
+		dialog.add_button("Play as Guest", true, "guest"),
+		dialog.add_button("Sign In", true, "sign_in"),
+	])
+	CocUiTheme.apply_to(dialog)
+	add_child(dialog)
+	dialog.custom_action.connect(func(action: String):
+		dialog.hide()
+		dialog.queue_free()
+		if action == "guest":
+			_on_online_solo_pressed(solo_mode, true)
+		elif action == "sign_in":
+			get_tree().call_deferred("change_scene_to_file", AUTH_SCREEN_SCENE)
+	)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered()
+
+
+func _show_online_error(error: String) -> void:
+	var dialog := AcceptDialog.new()
+	dialog.title = "Online match unavailable"
+	dialog.dialog_text = error
+	if OS.has_feature("web"):
+		CocUiTheme.apply_to(dialog)
+	add_child(dialog)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered()
+
+
+func _add_linked_lobby_button() -> void:
+	if BuildConfig.is_survival_playtest() or DevGuestScript.is_enabled():
+		return
+	if JoinLink.confirmed and SupabaseAuth.is_signed_in:
+		_on_multiplayer_pressed.call_deferred()
+		return
+	var button := Button.new()
+	button.text = "Join Linked Lobby"
+	button.custom_minimum_size = Vector2(400, 44)
+	button.add_theme_font_size_override("font_size", 20)
+	button.pressed.connect(func():
+		JoinLink.confirmed = true
+		_on_multiplayer_pressed()
+	)
+	var menu := _multiplayer_button.get_parent()
+	menu.add_child(button)
+	menu.move_child(button, _multiplayer_button.get_index() + 1)
 
 
 func _add_dev_guest_button() -> void:
@@ -82,6 +394,8 @@ func _on_dev_guest_pressed() -> void:
 
 
 func _add_lan_button() -> void:
+	if OS.has_feature("web"):
+		return
 	var dev_box := get_node_or_null("Center/Panel/Margin/VBox/DevBox") as VBoxContainer
 	if dev_box == null:
 		return
@@ -213,7 +527,7 @@ func _apply_survival_playtest_menu() -> void:
 
 
 func _on_single_player_pressed() -> void:
-	if BuildConfig.is_survival_playtest():
+	if BuildConfig.is_survival_playtest() or not _legacy_offline_enabled():
 		return
 	_open_match_setup(MatchConfigClass.GameModeKind.SINGLE_PLAYER)
 
@@ -252,7 +566,7 @@ func _open_match_setup(game_mode_kind: int) -> void:
 
 
 func _on_offline_quick_pressed() -> void:
-	if BuildConfig.is_survival_playtest():
+	if BuildConfig.is_survival_playtest() or not _legacy_offline_enabled():
 		return
 	## Dev hotseat: Farm Fight 1v1, both sides human, no AI.
 	PlayerSides.clear()
@@ -262,7 +576,7 @@ func _on_offline_quick_pressed() -> void:
 
 
 func _on_offline_quick_ai_pressed() -> void:
-	if BuildConfig.is_survival_playtest():
+	if BuildConfig.is_survival_playtest() or not _legacy_offline_enabled():
 		return
 	## Dev: same one-click start as above, but Germany is AI — the hotseat version has no
 	## AI on either side, so use this one when testing commander behaviour.
@@ -273,6 +587,8 @@ func _on_offline_quick_ai_pressed() -> void:
 
 
 func _on_survival_mode_pressed() -> void:
+	if not BuildConfig.is_survival_playtest() and not _legacy_offline_enabled():
+		return
 	## Survival: US human vs recurring GE AI waves on ff_farm_survival.
 	PlayerSides.clear()
 	GameModeManager.set_mode(GameMode.OFFLINE_DEV)
@@ -341,18 +657,14 @@ func _how_to_play_paper_style() -> StyleBoxFlat:
 
 
 func _fill_how_to_play_page(page: VBoxContainer) -> void:
-	_howto_heading(page, "Survival")
-	_howto_body(
-		page,
-		"You command a U.S. fireteam on the farm. German squads keep arriving. Hold the field as long as you can.",
-	)
-	_howto_body(
-		page,
-		"After you start, pick a difficulty. That only changes how often a new enemy fireteam deploys:",
-	)
-	_howto_row(page, "Normal", "New squad every 60 seconds")
-	_howto_row(page, "Hard", "New squad every 30 seconds")
-	_howto_row(page, "A-town", "New squad every 15 seconds")
+	if BuildConfig.is_survival_playtest():
+		_howto_heading(page, "Survival Playtest")
+		_howto_body(page, "Hold the farm against enemy waves. The difficulty sets how often a new fireteam deploys.")
+	else:
+		_howto_heading(page, "Survival - Online (Preview)")
+		_howto_body(page, "Hold Farm Fight against one enemy wave in a private match on the server.")
+		_howto_heading(page, "1v1 vs AI - Online")
+		_howto_body(page, "Play a private match against the computer. Both online solo modes support guest play when enabled.")
 
 	_howto_heading(page, "Camera")
 	_howto_row(page, "WASD / arrows", "Pan the map")
@@ -468,6 +780,8 @@ func _add_settings_button() -> void:
 
 
 func _add_quit_button() -> void:
+	if OS.has_feature("web"):
+		return
 	var vbox := get_node_or_null("Center/Panel/Margin/VBox") as VBoxContainer
 	if vbox == null:
 		return
@@ -503,12 +817,44 @@ func _on_settings_pressed() -> void:
 	dlg.add_child(tabs)
 
 	_build_audio_tab(tabs)
-	_build_graphics_tab(tabs)
+	if not OS.has_feature("web"):
+		_build_graphics_tab(tabs)
 	_build_controls_tab(tabs)
+	if JoinLink.can_register() and not BuildConfig.is_survival_playtest():
+		_build_join_links_tab(tabs)
 
 	add_child(dlg)
 	_settings_dialog = dlg
 	dlg.popup_centered()
+
+
+func _build_join_links_tab(tabs: TabContainer) -> void:
+	var panel := VBoxContainer.new()
+	panel.name = "Join Links"
+	panel.add_theme_constant_override("separation", 12)
+	tabs.add_child(panel)
+
+	var help := Label.new()
+	help.text = "Allow the website or Discord to open this copy of Chain Revival. If you move the game, enable links again from the new location."
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	help.add_theme_font_size_override("font_size", 18)
+	panel.add_child(help)
+
+	var status := Label.new()
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for enable in [true, false]:
+		var button := Button.new()
+		button.text = "Enable Windows Join Links" if enable else "Disable Windows Join Links"
+		button.pressed.connect(_set_join_link_registration.bind(enable, status))
+		panel.add_child(button)
+	panel.add_child(status)
+
+
+func _set_join_link_registration(enabled: bool, status: Label) -> void:
+	if JoinLink.write_registration(enabled):
+		status.text = "Windows join links are enabled for this copy." if enabled else "Windows join links are disabled."
+	else:
+		status.text = "Windows could not change the setting. You can still use a room code in Multiplayer."
 
 
 func _build_audio_tab(tabs: TabContainer) -> void:
@@ -777,9 +1123,13 @@ func _on_asset_anim_editor_pressed() -> void:
 func _set_buttons_enabled(enabled: bool) -> void:
 	_single_player_button.disabled = not enabled
 	_multiplayer_button.disabled = not enabled
+	if _guest_button != null:
+		_guest_button.disabled = not enabled
 	_offline_quick_button.disabled = not enabled
 	_offline_quick_ai_button.disabled = not enabled
 	_survival_mode_button.disabled = not enabled
+	for button in _solo_buttons:
+		button.disabled = not enabled
 	if _tutorial_button != null:
 		_tutorial_button.disabled = not enabled
 	if _how_to_play_button != null:
@@ -823,22 +1173,20 @@ func _show_ban_notice() -> void:
 
 
 func _add_version_label() -> void:
+	var vbox := get_node_or_null("Center/Panel/Margin/VBox") as VBoxContainer
+	if vbox == null:
+		return
 	var ver := Label.new()
-	ver.text = "v%s" % BuildConfig.VERSION
-	ver.add_theme_font_size_override("font_size", 14)
-	ver.add_theme_color_override("font_color", Color(0.5, 0.55, 0.5, 0.7))
-	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	ver.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	ver.anchors_preset = Control.PRESET_BOTTOM_RIGHT
-	ver.anchor_left = 1.0
-	ver.anchor_top = 1.0
-	ver.anchor_right = 1.0
-	ver.anchor_bottom = 1.0
-	ver.offset_left = -120
-	ver.offset_top = -28
-	ver.offset_right = -8
-	ver.offset_bottom = -6
-	add_child(ver)
+	ver.name = "BuildVersion"
+	ver.text = "Version %s" % BuildConfig.VERSION
+	ver.add_theme_font_size_override("font_size", 20)
+	ver.add_theme_color_override("font_color", Color(0.87, 0.9, 0.77))
+	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ver.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var subtitle := vbox.get_node_or_null("Subtitle")
+	vbox.add_child(ver)
+	if subtitle != null:
+		vbox.move_child(ver, subtitle.get_index() + 1)
 
 
 var _known_issues_dialog: AcceptDialog
@@ -926,7 +1274,7 @@ func _show_first_launch_hint() -> void:
 	dlg.ok_button_text = "Got it"
 	dlg.min_size = Vector2(520, 280)
 	CocUiTheme.apply_to(dlg)
-	dlg.dialog_text = "Welcome, Commander!\n\nIf this is your first time, hit \"How to Play\" on the main menu for controls and tips.\n\nFor multiplayer, sign in first, then hit \"Multiplayer\" to find or host a game.\n\nGood luck out there."
+	dlg.dialog_text = "Welcome, Commander!\n\nIf this is your first time, hit \"How to Play\" on the main menu for controls and tips.\n\nUse \"Play as Guest\" to try online modes without an account when guest play is enabled. Sign in for public multiplayer and saved stats.\n\nGood luck out there."
 	add_child(dlg)
 	dlg.popup_centered()
 	# Write the flag only after the user dismisses the dialog.

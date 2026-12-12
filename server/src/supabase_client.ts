@@ -328,10 +328,6 @@ export async function saveReplay(params: SaveReplayParams): Promise<void> {
   }
 }
 
-/**
- * Mark all in_progress lobbies as finished.
- * Called when a match ends so the lobby grid doesn't show stale entries.
- */
 const LOBBY_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function patchLobbyMember(lobbyId: string, userId: string, body: Record<string, unknown>): Promise<void> {
@@ -358,8 +354,10 @@ export async function setLobbyMemberConnected(lobbyId: string, userId: string, c
   await patchLobbyMember(lobbyId, userId, { connected });
 }
 
+/** Global cleanup belongs only to the configured Fly app, never a local server sharing its database. */
 export async function finishAllLobbies(): Promise<void> {
-  if (!isConfigured()) return;
+  const cleanupApp = process.env.LOBBY_CLEANUP_FLY_APP;
+  if (!cleanupApp || process.env.FLY_APP_NAME !== cleanupApp || !isConfigured()) return;
   try {
     const res = await fetch(
       `${SUPABASE_URL}/rest/v1/lobbies?status=eq.in_progress`,
@@ -377,4 +375,56 @@ export async function finishAllLobbies(): Promise<void> {
   } catch (err) {
     console.error("[Supabase] finishAllLobbies error:", err);
   }
+}
+
+/** Look up the player's existing public display name, never user-supplied event text. */
+export async function getPublicDisplayName(userId: string): Promise<string | null> {
+  if (!isConfigured() || !LOBBY_ID_PATTERN.test(userId)) return null;
+  try {
+    const url = new URL("/rest/v1/player_profiles", SUPABASE_URL);
+    url.search = new URLSearchParams({ id: `eq.${userId}`, select: "display_name", limit: "1" }).toString();
+    const res = await fetch(url, { headers: headers(), signal: AbortSignal.timeout(4_000) });
+    if (!res.ok) return null;
+    const rows: unknown = await res.json();
+    const name = Array.isArray(rows) ? rows[0]?.display_name : null;
+    return typeof name === "string" && name.trim() !== "" ? name : null;
+  } catch {
+    return null;
+  }
+}
+
+const SURVIVAL_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const PG_INT_MAX = 2_147_483_647;
+
+/** Save a server-verified completed run; a repeated run ID is a no-op. */
+export async function recordSurvivalRun(run: {
+  runId: string; userId: string | null; score: number; wave: number;
+}): Promise<void> {
+  if (!isConfigured() || !run.userId || !SURVIVAL_UUID.test(run.userId)
+    || !SURVIVAL_UUID.test(run.runId) || !Number.isInteger(run.score)
+    || run.score < 0 || run.score > PG_INT_MAX || !Number.isInteger(run.wave)
+    || run.wave < 1 || run.wave > PG_INT_MAX) return;
+
+  const url = `${SUPABASE_URL}/rest/v1/survival_runs?on_conflict=run_id`;
+  const body = JSON.stringify({
+    run_id: run.runId, player_id: run.userId, score: run.score, wave: run.wave,
+  });
+  let failure = "request error";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await new Promise(resolve => setTimeout(resolve, attempt * 250));
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { ...headers(), Prefer: "resolution=ignore-duplicates,return=minimal" },
+        body,
+        signal: AbortSignal.timeout(4500),
+      });
+      if (res.ok) return;
+      failure = `HTTP ${res.status}`;
+      if (res.status !== 429 && res.status < 500) break;
+    } catch {
+      failure = "network error or timeout";
+    }
+  }
+  console.error("[Supabase] Could not save Survival run %s: %s", run.runId, failure);
 }

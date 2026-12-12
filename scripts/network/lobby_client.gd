@@ -92,7 +92,9 @@ func join_lobby(lobby_id: String) -> void:
 	var body := JSON.stringify({"p_lobby_id": lobby_id})
 	var headers := _bearer_headers()
 	var url := "%s/rest/v1/rpc/join_lobby" % SupabaseAuth.SUPABASE_URL
-	_http_join.request(url, headers, HTTPClient.METHOD_POST, body)
+	var err := _http_join.request(url, headers, HTTPClient.METHOD_POST, body)
+	if err != OK:
+		lobby_error.emit("Could not start the lobby join request: %s" % error_string(err))
 
 
 ## Update lobby status (e.g. 'finished').

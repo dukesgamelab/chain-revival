@@ -13,6 +13,7 @@ import { onSoldierKilled } from "./scenario_rules";
 import {
   chebyshev,
   POSITION_DOWN,
+  POSITION_UP,
   MOVEMENT_RUN,
   MOVEMENT_CRAWL,
   type Vec2i,
@@ -50,6 +51,7 @@ export interface GrenadeStunEntry {
   teamId: number;
   soldierId: number;
   durationSec: number;
+  stunnedUntilMsec: number;
 }
 
 export interface GrenadeExplosionPayload {
@@ -76,6 +78,7 @@ export interface GrenadeThrownPayload {
   throwerId: number;
   targetCell: Vec2i;
   grenadeCount: number;
+  grenadeExplodeAtMsec?: number;
   facing: Vec2i;
   movementHalt?: Vec2i;
 }
@@ -187,6 +190,7 @@ export function executeGrenade(
   result.success = true;
   result.statusMessage = "Grenade thrown.";
   result.grenadeCount = soldier.grenadeCount;
+  result.grenadeExplodeAtMsec = soldier.grenadeExplodeAtMsec;
   result.facing = { ...soldier.facing };
   result.targetCell = { ...targetCell };
   return result;
@@ -247,9 +251,10 @@ export function resolveGrenade(
     }
 
     // Survivor: apply stun
-    const stunSec = stunDurationAtDistance(distance);
-    applyGrenadeStun(soldier, stunSec, state.clock.getTicksMsec());
-    stunned.push({ teamId: soldier.teamId, soldierId: soldier.soldierId, durationSec: stunSec });
+    const nowMsec = state.clock.getTicksMsec();
+    applyGrenadeStun(soldier, stunDurationAtDistance(distance), nowMsec);
+    const stunSec = (soldier.stunnedUntilMsec - nowMsec) / 1000;
+    stunned.push({ teamId: soldier.teamId, soldierId: soldier.soldierId, durationSec: stunSec, stunnedUntilMsec: soldier.stunnedUntilMsec });
     const stunMsg = isFriendly
       ? `${teamDisplayName(soldier.teamId)} Soldier ${soldier.soldierId} stunned by FRIENDLY grenade! (${stunSec.toFixed(1)}s)`
       : `${teamDisplayName(soldier.teamId)} Soldier ${soldier.soldierId} stunned by grenade blast (${stunSec.toFixed(1)}s).`;
@@ -289,23 +294,31 @@ export function processGrenadeExplosions(
 }
 
 /** Stun recovery: stand up after stun expires. */
-export function recoverStunTick(state: GameState): boolean {
-  let changed = false;
+export interface StunRecoveryEntry {
+  teamId: number;
+  soldierId: number;
+  positionState: number;
+  movementMode: number;
+}
+
+export function recoverStunTick(state: GameState): StunRecoveryEntry[] {
+  const recovered: StunRecoveryEntry[] = [];
   const nowMsec = state.clock.getTicksMsec();
   for (const soldier of state.soldiers) {
-    if (soldier.isDead || soldier.isStunned(nowMsec)) {
-      continue;
+    if (soldier.isDead || !soldier.standOnStunRecovery || soldier.isStunned(nowMsec)) continue;
+    soldier.standOnStunRecovery = false;
+    soldier.stunnedUntilMsec = 0;
+    if (soldier.positionState === POSITION_DOWN) {
+      soldier.clearPendingPosition();
+      soldier.positionState = POSITION_UP;
+      soldier.movementMode = MOVEMENT_RUN;
     }
-    if (soldier.standOnStunRecovery) {
-      soldier.standOnStunRecovery = false;
-      if (soldier.positionState === POSITION_DOWN) {
-        soldier.positionState = 0; // POSITION_UP
-        soldier.movementMode = MOVEMENT_RUN;
-        changed = true;
-      }
-    }
+    recovered.push({
+      teamId: soldier.teamId, soldierId: soldier.soldierId,
+      positionState: soldier.positionState, movementMode: soldier.movementMode,
+    });
   }
-  return changed;
+  return recovered;
 }
 
 function grenadeWouldHitFriendly(
@@ -330,7 +343,7 @@ function grenadeWouldHitFriendly(
 }
 
 function applyGrenadeStun(soldier: SoldierState, durationSec: number, nowMsec: number): void {
-  soldier.stunnedUntilMsec = nowMsec + Math.max(durationSec, 0) * 1000;
+  soldier.stunnedUntilMsec = Math.max(soldier.stunnedUntilMsec, nowMsec + Math.max(durationSec, 0) * 1000);
   soldier.positionState = POSITION_DOWN;
   soldier.movementMode = MOVEMENT_CRAWL;
   soldier.clearPendingPosition();
@@ -338,7 +351,7 @@ function applyGrenadeStun(soldier: SoldierState, durationSec: number, nowMsec: n
   soldier.clearPath();
   soldier.endSustainedFire();
   soldier.resetFirePrep();
-  soldier.clearPendingGrenade();
+  // The fuse belongs to the accepted throw, not the thrower's current orders.
 }
 
 function teamDisplayName(teamId: number): string {

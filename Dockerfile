@@ -43,6 +43,10 @@ COPY maps/ /maps/
 # Use a wildcard so the build doesn't fail if no builds exist yet
 COPY build[s]/ /builds/
 
+# Optional web beta files can be staged in website/public/game before building.
+# Serving and browser sockets still require the explicit WEB_GAME_ENABLED flag.
+ENV WEB_GAME_DIR=/website/dist/game
+
 EXPOSE 3000
 
 CMD ["node", "dist/index.js"]

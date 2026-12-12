@@ -12,7 +12,7 @@ export function Terms() {
 
         <section>
           <h2 className="text-lg font-semibold text-white mb-3">The Service</h2>
-          <p>Chain Revival is a free-to-play tactical squad combat game currently in alpha. The game includes online multiplayer, leaderboards, regiments, and chat features. The service is provided "as is" with no guarantees of availability or uptime.</p>
+          <p>Chain Revival is a free-to-play tactical squad combat game currently in beta. The game includes online multiplayer, leaderboards, regiments, and chat features. The service is provided "as is" with no guarantees of availability or uptime.</p>
         </section>
 
         <section>
@@ -43,8 +43,8 @@ export function Terms() {
         </section>
 
         <section>
-          <h2 className="text-lg font-semibold text-white mb-3">Alpha Status</h2>
-          <p>Chain Revival is in alpha testing. This means:</p>
+          <h2 className="text-lg font-semibold text-white mb-3">Beta Status</h2>
+          <p>Chain Revival is in beta testing. This means:</p>
           <ul className="list-disc list-inside space-y-1 mt-2">
             <li>Features may change, break, or be removed without notice</li>
             <li>Stats, ranks, and progress may be reset during development</li>

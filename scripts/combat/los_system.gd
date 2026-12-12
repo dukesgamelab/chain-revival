@@ -61,10 +61,30 @@ static func evaluate(
 		return direct
 	if map_data == null:
 		return direct
-	## Corner to corner only: both soldiers must be hugging a corner or wall tip.
+	## Find the legal open squares beside each corner.
 	var from_peeks := CoverSystem.corner_peek_cells(from_cell, map_data)
 	var to_peeks := CoverSystem.corner_peek_cells(to_cell, map_data)
-	if from_peeks.is_empty() or to_peeks.is_empty():
+	if from_peeks.is_empty():
+		return direct
+	if to_peeks.is_empty():
+		## Match the authoritative shooter-only alternate line in los.ts.
+		if not direct.corner_peek or direct.target_using_wall_cover or direct.blocking_type == "soldier":
+			return direct
+		for f in from_peeks:
+			if f == to_cell or map_data.is_blocked(f):
+				continue
+			if game_state != null and game_state.find_living_soldier_at_cell(f) != null:
+				continue
+			if CoverSystem.line_cells_between(f, to_cell).has(from_cell):
+				continue
+			var peek := _evaluate_direct(f, to_cell, map_data, game_state)
+			if peek.status == Status.BLOCKED or peek.target_using_wall_cover or peek.corner_peek:
+				continue
+			peek.corner_peek = true
+			peek.peek_side = direct.peek_side
+			peek.corner_cell = direct.corner_cell
+			peek.shooter_using_wall_cover = direct.shooter_using_wall_cover
+			return peek
 		return direct
 	var target_can_lean := true
 	if game_state != null:

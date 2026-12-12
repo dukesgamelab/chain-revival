@@ -9,7 +9,7 @@ export default function App() {
   const { user, profile, signOut } = useAuth()
   const { settings } = useSiteSettings()
   const location = useLocation()
-  const isLoginPage = location.pathname === '/login'
+  const hideGlobalChat = ['/login', '/play'].includes(location.pathname)
 
   return (
     <div className="flex flex-col min-h-dvh">
@@ -21,7 +21,7 @@ export default function App() {
 
       <Footer />
 
-      {user && profile && settings.chat_enabled && !isLoginPage && (
+      {user && profile && settings.chat_enabled && !hideGlobalChat && (
         <GlobalChat
           userId={user.id}
           displayName={profile.display_name}

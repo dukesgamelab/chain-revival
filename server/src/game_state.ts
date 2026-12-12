@@ -26,7 +26,7 @@ import {
 const SOLDIERS_PER_SIDE = 4;
 
 export class GameState {
-  readonly matchId = MATCH_ID;
+  readonly matchId: string;
   readonly map: MapData;
   readonly clock = new SimulationClock();
   readonly timers = new SimTimers();
@@ -36,7 +36,8 @@ export class GameState {
   nextShotId = 0;
   readonly scenario: ScenarioState;
 
-  constructor(map: MapData, scenarioTimeSec?: number) {
+  constructor(map: MapData, scenarioTimeSec?: number, matchId = MATCH_ID) {
+    this.matchId = matchId;
     this.map = map;
     this.scenario = createScenarioState(map.victoryPoints ?? [], scenarioTimeSec);
     this.spawnSides();

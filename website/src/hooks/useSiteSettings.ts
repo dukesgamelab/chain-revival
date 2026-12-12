@@ -13,6 +13,7 @@ interface SiteSettings {
   announcements_enabled: boolean
   game_version: string
   download_url: string
+  game_release: unknown
   max_rooms: string
 }
 
@@ -28,6 +29,7 @@ const DEFAULTS: SiteSettings = {
   announcements_enabled: true,
   game_version: '',
   download_url: '',
+  game_release: null,
   max_rooms: '8',
 }
 
@@ -58,11 +60,16 @@ export function useSiteSettings() {
     const channel = supabase
       .channel(`site-settings-${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes', {
-        event: 'UPDATE',
+        event: '*',
         schema: 'public',
         table: 'site_settings',
       } as never, (payload) => {
-        const { key, value } = payload.new as { key: string; value: boolean | string }
+        if (payload.eventType === 'DELETE') {
+          const { key } = payload.old as { key?: string }
+          if (key && key in DEFAULTS) setSettings(prev => ({ ...prev, [key]: DEFAULTS[key as keyof SiteSettings] }))
+          return
+        }
+        const { key, value } = payload.new as { key: string; value: unknown }
         setSettings(prev => {
           if (key in prev) {
             return { ...prev, [key]: value }
@@ -76,6 +83,7 @@ export function useSiteSettings() {
   }, [])
 
   async function updateSetting(key: keyof SiteSettings, value: boolean | string) {
+    if (key === 'game_release') return
     setSettings(prev => ({ ...prev, [key]: value }))
     await supabase
       .from('site_settings')

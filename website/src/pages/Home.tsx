@@ -24,6 +24,24 @@ const features = [
   },
 ] as const
 
+const fieldGuideLinks = [
+  {
+    path: '/history',
+    title: 'History of Chain of Command',
+    description: 'Go back to the original 2AM Games release and the community that kept it alive.',
+  },
+  {
+    path: '/how-to-play',
+    title: 'How to Play',
+    description: 'Learn the controls and pick a mode for your first match.',
+  },
+  {
+    path: '/contribute',
+    title: 'Help Create the Fight',
+    description: 'Find out how to contribute code, test builds, or help with game assets.',
+  },
+] as const
+
 function FeatureIcon({ name }: { name: (typeof features)[number]['icon'] }) {
   const common = {
     viewBox: '0 0 24 24',
@@ -64,14 +82,6 @@ function FeatureIcon({ name }: { name: (typeof features)[number]['icon'] }) {
   )
 }
 
-function DownloadArrow() {
-  return (
-    <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" aria-hidden="true">
-      <path d="M8 2.5v8M4.5 7.5 8 11l3.5-3.5M3 13.5h10" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
-}
-
 export function Home() {
   return (
     <div>
@@ -89,9 +99,8 @@ export function Home() {
             <span className="hero-hollow mt-[0.16em] block xl:mt-0 xl:ml-[0.22em] xl:inline">A new beginning.</span>
           </h1>
           <div className="mt-7 flex w-full max-w-md flex-col items-stretch justify-center gap-3 sm:max-w-none sm:flex-row sm:items-center">
-            <Link to="/download" className="btn-signal px-5 py-3.5">
-              Download the beta
-              <DownloadArrow />
+            <Link to="/play" className="btn-signal px-5 py-3.5">
+              Play Now
             </Link>
             <a href={DISCORD_URL} target="_blank" rel="noreferrer" className="btn-line bg-black/55 px-5 py-3.5">
               Join Discord
@@ -133,6 +142,23 @@ export function Home() {
                 </h3>
                 <p className="mt-3 max-w-md text-sm leading-relaxed text-mist">{feature.desc}</p>
               </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="field-guide-heading" className="border-t border-cream/10 bg-black/20">
+        <div className="mx-auto max-w-[1240px] px-6 py-16 lg:px-10">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-olive">Field guide</p>
+          <h2 id="field-guide-heading" className="font-display mt-3 text-5xl leading-none text-cream sm:text-6xl">Explore Chain Revival.</h2>
+          <div className="mt-8 grid gap-4 md:grid-cols-3">
+            {fieldGuideLinks.map(({ path, title, description }) => (
+              <Link key={path} to={path} className="group border border-cream/15 bg-field p-6 transition-colors hover:border-olive/70 focus-visible:outline-2 focus-visible:outline-olive">
+                <h3 className="flex items-start justify-between gap-3 font-display text-3xl leading-none text-cream">
+                  {title}<span aria-hidden="true" className="text-xl leading-none text-olive">↗</span>
+                </h3>
+                <p className="mt-3 text-sm leading-relaxed text-mist">{description}</p>
+              </Link>
             ))}
           </div>
         </div>

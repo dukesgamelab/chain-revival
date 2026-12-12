@@ -71,7 +71,11 @@ export interface SoldierSnapshot {
   deathSpriteFamily: string;
   stanceAtDeath: number;
   stress: number;
+  stunnedUntilMsec: number;
+  standOnStunRecovery: boolean;
   grenadeCount: number;
+  grenadeExplodeAtMsec: number;
+  pendingGrenadeTarget: Vec2i;
 }
 
 export interface TargetUpdatePayload {
@@ -292,6 +296,8 @@ export interface CombatShotPayload {
   cornerPeek: boolean;
   peekSide: number;
   cornerCell: Vec2i;
+  cornerPeekFrom?: Vec2i;
+  cornerPeekTo?: Vec2i;
   hitFinal: number;
   killChance: number;
   ammoCurrent: number;
