@@ -12,8 +12,7 @@ import { Login } from './pages/Login'
 import { Leaderboard } from './pages/Leaderboard'
 import { Player } from './pages/Player'
 import { Regiments } from './pages/Regiments'
-import { Download } from './pages/Download'
-import { Play } from './pages/Play'
+import { LegacyDownloadRoute, Play } from './pages/Play'
 import { Appeal } from './pages/Appeal'
 import { Admin } from './pages/Admin'
 import { RegimentManage } from './pages/RegimentManage'
@@ -40,7 +39,7 @@ function AppRoutes() {
         <Route path="match/:id" element={<MatchDetail />} />
         <Route path="regiments" element={<Regiments />} />
         {user && <Route path="regiment/manage" element={<RegimentManage />} />}
-        <Route path="download" element={<Download />} />
+        <Route path="download" element={<LegacyDownloadRoute />} />
         <Route path="play" element={<Play />} />
         <Route path="history" element={<History />} />
         <Route path="contribute" element={<Contribute />} />

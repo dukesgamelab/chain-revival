@@ -181,7 +181,7 @@ export function JoinLobby() {
       </div>
       <div className="mt-6 flex flex-wrap gap-3">
         <Link className="btn-line" to="/live-games">See Live Games</Link>
-        <Link className="btn-line" to="/download">Download the beta</Link>
+        <Link className="btn-line" to="/play#windows-download">Download the beta</Link>
       </div>
     </div>
   )

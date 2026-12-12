@@ -57,7 +57,7 @@ export function HowToPlay() {
         <p><Link className="underline underline-offset-4 hover:text-cream" to="/media">See more screenshots and videos</Link>.</p>
       </GuideSection>
       <div className="flex flex-wrap gap-3">
-        <Link className="btn-signal" to="/download">Download the beta</Link>
+        <Link className="btn-signal" to="/play">Play Now</Link>
         <Link className="btn-line" to="/live-games">Find a game</Link>
       </div>
     </FieldGuideLayout>

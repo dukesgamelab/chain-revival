@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../hooks/AuthProvider'
-import { useSiteSettings } from '../hooks/useSiteSettings'
 import { formatReleaseDate, getTaggedAsset, matchGitHubReleaseDate, matchingPublishedAt } from '../lib/releaseMetadata'
 
 function fileNameFromUrl(url: string) {
@@ -22,16 +21,21 @@ function DownloadArrow() {
   )
 }
 
-export function Download() {
-  const { settings } = useSiteSettings()
+interface WindowsDownloadProps {
+  downloadUrl: string
+  gameVersion: string
+  releaseMetadata: unknown
+}
+
+export function WindowsDownload({ downloadUrl: configuredUrl, gameVersion, releaseMetadata }: WindowsDownloadProps) {
   const { user } = useAuth()
-  const downloadUrl = String(settings.download_url ?? '').trim()
+  const downloadUrl = String(configuredUrl ?? '').trim()
   const hasDownload = downloadUrl !== ''
   const taggedAsset = getTaggedAsset(downloadUrl)
   const tag = taggedAsset?.tag ?? null
-  const stamp = tag ? tag.slice(1) : String(settings.game_version ?? '').trim()
+  const stamp = tag ? tag.slice(1) : String(gameVersion ?? '').trim()
   const version = hasDownload && stamp ? stamp : '—'
-  const publishedAt = matchingPublishedAt(settings.game_release, downloadUrl, stamp)
+  const publishedAt = matchingPublishedAt(releaseMetadata, downloadUrl, stamp)
   const [legacyRelease, setLegacyRelease] = useState<{ url: string; date: string } | null>(null)
   useEffect(() => {
     if (!tag || publishedAt) return
@@ -61,74 +65,55 @@ export function Download() {
 
   const specs = [
     ['Version', version],
-    ['Platform', 'Windows PC'],
-    ['File size', '—'],
     ['Release date', releaseDate],
   ]
 
   return (
-    <div>
-      <section className="mx-auto grid min-h-[calc(100dvh-4.5rem)] max-w-[1180px] items-center gap-14 px-6 py-16 lg:grid-cols-[minmax(0,1fr)_minmax(280px,420px)] lg:px-10 lg:py-20">
-        <div className="min-w-0">
-          <p className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.2em] text-olive">
-            <span className="h-px w-8 bg-olive" />
-            Public beta // Windows PC
-          </p>
-          <h1 className="font-display mt-5 text-[clamp(3.5rem,5.2vw,5.75rem)] leading-[0.86]">
-            <span className="block text-cream">Report for duty</span>
-            <span className="block text-olive">Take command.</span>
-          </h1>
-          <p className="mt-6 max-w-xl text-[15px] leading-relaxed text-cream/80">
-            The Chain Revival beta is ready for deployment. Download the latest Windows build, join a match, and help us shape the next phase of development.
-          </p>
-          <p className="mt-8 max-w-xl border-l border-olive/50 pl-4 text-sm leading-relaxed text-mist">
-            This is an active beta. Features may change, progress may reset, and you may encounter bugs along the way.
-          </p>
-        </div>
+    <>
+      <section id="windows-download" aria-labelledby="windows-download-title" className="scroll-mt-24 border-t border-cream/10">
+        <div className="mx-auto max-w-4xl px-6 py-12 sm:py-16">
+          <div className="relative border border-cream/15 bg-[#121411] p-5 sm:p-7">
+            <span className="absolute left-0 top-0 h-0.5 w-14 bg-olive" />
+            <p className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-mist">
+              <span className="h-1.5 w-1.5 rounded-full bg-olive" />
+              {hasDownload ? 'Latest Windows build' : 'Windows beta'}
+            </p>
+            <h2 id="windows-download-title" className="font-display mt-3 text-4xl text-cream sm:text-5xl">
+              Download for Windows
+            </h2>
+            <p className="mt-3 text-sm leading-relaxed text-mist">
+              Prefer the desktop app? Download the ZIP for Windows 10 or 11 (64-bit).
+            </p>
+            <dl className="mt-5 grid grid-cols-2 divide-x divide-cream/15 border border-cream/15">
+              {specs.map(([label, value]) => (
+                <div key={label} className="px-4 py-3">
+                  <dt className="text-[10px] font-semibold uppercase tracking-[0.18em] text-mist">{label}</dt>
+                  <dd className="mt-1.5 text-sm text-cream">{value}</dd>
+                </div>
+              ))}
+            </dl>
 
-        <aside className="relative border border-cream/15 bg-[#121411] px-6 pb-6 pt-8 shadow-[0_30px_80px_rgba(0,0,0,0.4)] sm:px-7">
-          <span className="absolute left-0 top-0 h-0.5 w-14 bg-olive" />
-          <p className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-mist">
-            <span className="h-1.5 w-1.5 rounded-full bg-olive" />
-            Latest build available
-          </p>
-          <h2 className="font-display mt-4 text-6xl leading-[0.86] text-cream sm:text-7xl">
-            <span className="block">Download</span>
-            <span className="block">Chain Revival</span>
-          </h2>
-
-          <div className="mt-6 grid grid-cols-2 border border-cream/15">
-            {specs.map(([label, value], index) => (
-              <div
-                key={label}
-                className={`px-4 py-3 ${index < 2 ? 'border-b border-cream/15' : ''} ${index % 2 === 0 ? 'border-r border-cream/15' : ''}`}
-              >
-                <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-mist">{label}</div>
-                <div className="mt-1.5 text-sm text-cream">{value}</div>
-              </div>
-            ))}
+            {hasDownload ? (
+              <a href={downloadUrl} className="btn-signal mt-6 flex w-full justify-between px-4 py-3.5">
+                <span>Download Windows Beta</span>
+                <DownloadArrow />
+              </a>
+            ) : (
+              <button type="button" disabled className="btn-signal mt-6 flex w-full cursor-not-allowed justify-between px-4 py-3.5 opacity-60">
+                <span>Download Windows Beta</span>
+                <DownloadArrow />
+              </button>
+            )}
+            <p className="mt-3 text-center text-[11px] tracking-wide text-mist">{fileName}</p>
+            {!hasDownload && (
+              <p className="mt-2 text-center text-[11px] text-mist">The build link is not published yet.</p>
+            )}
           </div>
-
-          {hasDownload ? (
-            <a href={downloadUrl} className="btn-signal mt-6 flex w-full justify-between px-4 py-3.5">
-              <span>Download the beta</span>
-              <DownloadArrow />
-            </a>
-          ) : (
-            <button type="button" disabled className="btn-signal mt-6 flex w-full cursor-not-allowed justify-between px-4 py-3.5 opacity-60">
-              <span>Download the beta</span>
-              <DownloadArrow />
-            </button>
-          )}
-          <p className="mt-3 text-center text-[11px] tracking-wide text-mist">{fileName}</p>
-          {!hasDownload && (
-            <p className="mt-2 text-center text-[11px] text-mist">The build link is not published yet.</p>
-          )}
-        </aside>
+        </div>
       </section>
 
       <section className="border-t border-cream/10">
-        <div className="mx-auto grid max-w-[1180px] gap-6 px-6 py-16 lg:grid-cols-2 lg:px-10">
+        <div className="mx-auto grid max-w-4xl gap-6 px-6 py-12 md:grid-cols-2">
           <article className="border border-cream/15 bg-black/25 p-6 sm:p-8">
             <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-olive">Before you deploy</p>
             <h2 className="font-display mt-3 text-5xl leading-none text-cream">System requirements</h2>
@@ -171,7 +156,7 @@ export function Download() {
               </li>
               <li className="flex gap-3">
                 <span className="font-semibold text-olive">4.</span>
-                Sign in with your website account to play online
+                Sign in for public multiplayer and saved results, or select Play as Guest when available
               </li>
             </ol>
             <p className="mt-6 border-t border-cream/10 pt-4 text-xs leading-relaxed text-mist">
@@ -181,7 +166,7 @@ export function Download() {
         </div>
 
         {!user && (
-          <div className="mx-auto max-w-[1180px] px-6 pb-16 text-center lg:px-10">
+          <div className="mx-auto max-w-4xl px-6 pb-12 text-center">
             <p className="text-sm text-mist">Don’t have an account yet?</p>
             <Link to="/login?mode=signup" className="btn-line mt-4">
               Create account
@@ -191,7 +176,7 @@ export function Download() {
       </section>
 
       <section className="bg-paper text-[#1c1e18]">
-        <div className="mx-auto grid max-w-[1180px] gap-10 px-6 py-16 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)] lg:px-10">
+        <div className="mx-auto grid max-w-4xl gap-8 px-6 py-12 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)]">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#5e6356]">
               Player feedback // Bug reports
@@ -215,6 +200,6 @@ export function Download() {
           </div>
         </div>
       </section>
-    </div>
+    </>
   )
 }

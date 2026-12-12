@@ -19,7 +19,7 @@ export function Contribute() {
         </ul>
       </GuideSection>
       <GuideSection title="A first task">
-        <p>Install the <Link className="underline underline-offset-4 hover:text-cream" to="/download">Windows beta</Link>, try to start a match, and note the build version, the steps you took, and where you got stuck. A screenshot of the issue helps. Share the report in Discord or check the public GitHub issues before starting a code change.</p>
+        <p>Install the <Link className="underline underline-offset-4 hover:text-cream" to="/play#windows-download">Windows beta</Link>, try to start a match, and note the build version, the steps you took, and where you got stuck. A screenshot of the issue helps. Share the report in Discord or check the public GitHub issues before starting a code change.</p>
       </GuideSection>
       <div className="flex flex-wrap gap-3">
         <a className="btn-signal" href={DISCORD_URL} target="_blank" rel="noreferrer">Introduce yourself on Discord</a>

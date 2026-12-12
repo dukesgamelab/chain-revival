@@ -90,7 +90,7 @@ export function History() {
       </GuideSection>
 
       <div className="flex flex-wrap gap-3">
-        <Link className="btn-signal" to="/download">Download the beta</Link>
+        <Link className="btn-signal" to="/play">Play Now</Link>
         <Link className="btn-line" to="/how-to-play">How to Play</Link>
         <Link className="btn-line" to="/contribute">Help Create the Fight</Link>
       </div>

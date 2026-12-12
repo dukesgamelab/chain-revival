@@ -82,14 +82,6 @@ function FeatureIcon({ name }: { name: (typeof features)[number]['icon'] }) {
   )
 }
 
-function DownloadArrow() {
-  return (
-    <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" aria-hidden="true">
-      <path d="M8 2.5v8M4.5 7.5 8 11l3.5-3.5M3 13.5h10" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
-}
-
 export function Home() {
   return (
     <div>
@@ -107,9 +99,8 @@ export function Home() {
             <span className="hero-hollow mt-[0.16em] block xl:mt-0 xl:ml-[0.22em] xl:inline">A new beginning.</span>
           </h1>
           <div className="mt-7 flex w-full max-w-md flex-col items-stretch justify-center gap-3 sm:max-w-none sm:flex-row sm:items-center">
-            <Link to="/download" className="btn-signal px-5 py-3.5">
-              Download the beta
-              <DownloadArrow />
+            <Link to="/play" className="btn-signal px-5 py-3.5">
+              Play Now
             </Link>
             <a href={DISCORD_URL} target="_blank" rel="noreferrer" className="btn-line bg-black/55 px-5 py-3.5">
               Join Discord
