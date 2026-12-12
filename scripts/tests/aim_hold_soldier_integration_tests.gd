@@ -22,6 +22,7 @@ func _ready() -> void:
 	await _test_post_fire_returns_idle_all_cameras()
 	await _test_stale_fire_frame_cleared_to_idle()
 	await _test_corner_fire_returns_corner_idle()
+	await _test_server_corner_shot_presentation()
 	await _test_idle_facing_corner_peeks()
 	print("")
 	print("Idle vs combat pose integration: %d passed, %d failed" % [_passed, _failed])
@@ -393,3 +394,38 @@ func _run_corner_fire_case(engaged: bool) -> void:
 	soldier.queue_free()
 	await get_tree().process_frame
 	IsometricGrid.reset_view_rotation()
+
+
+func _test_server_corner_shot_presentation() -> void:
+	var soldier := await _make_corner_soldier(Vector2i(1, 0))
+	var shooter := SoldierStateClass.new(soldier.soldier_id, Vector2i(20, 20), Team.USA)
+	var target := SoldierStateClass.new(1, Vector2i(24, 20), Team.GERMANY)
+	shooter.facing_direction = FacingDirection.EAST
+	var scene := preload("res://scripts/core/main.gd").new()
+	var tracers := Node2D.new()
+	add_child(tracers)
+	scene._tracers_root = tracers
+	scene._soldier_views[Team.soldier_key(shooter.team_id, shooter.soldier_id)] = soldier
+	var shot := AuthoritativeSync.combat_shot_from_payload({
+		"fired": true,
+		"cornerPeek": true,
+		"peekSide": CoverSystem.PeekSide.RIGHT,
+		"cornerCell": {"x": 21, "y": 20},
+		"cornerPeekFrom": {"x": 20, "y": 19},
+		"cornerPeekTo": {"x": 24, "y": 19},
+	})
+	scene._finalize_shot_result(shot, shooter, target)
+	_assert(
+		"approved shot chooses the server's corner animation side",
+		soldier._corner_peek_side == CoverSystem.PeekSide.RIGHT,
+	)
+	var tracer := tracers.get_child(0) as ShotTracer if tracers.get_child_count() > 0 else null
+	_assert(
+		"approved tracer starts and ends on the server's shifted line",
+		tracer != null
+		and tracer.points[0].distance_to(IsometricGrid.soldier_aim_point(Vector2i(20, 19))) < 3.0
+		and tracer.points[1].distance_to(IsometricGrid.soldier_aim_point(Vector2i(24, 19))) < 3.0,
+	)
+	scene.free()
+	tracers.queue_free()
+	soldier.queue_free()

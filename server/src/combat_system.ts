@@ -126,6 +126,8 @@ export function resolveShot(
   shooter.lastFiredMsec = now;
   beginFirePrep(state, shooter, distance);
   shot.fired = true;
+  if (los.cornerPeekFrom) shot.cornerPeekFrom = los.cornerPeekFrom;
+  if (los.cornerPeekTo) shot.cornerPeekTo = los.cornerPeekTo;
   state.nextShotId += 1;
   shot.shotId = state.nextShotId;
   shot.tracerCount = weapon.tracerCount;

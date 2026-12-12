@@ -23,6 +23,7 @@ func _ready() -> void:
 	_test_move_result_stance_and_mode()
 	_test_snapshot_restores_facing_stance_mode()
 	_test_fire_control_and_target_both_replicas()
+	_test_corner_shot_geometry()
 	_test_authoritative_grenade_inventory()
 	_test_authoritative_stun_recovery()
 	_test_stunned_thrower_retains_grenade()
@@ -304,3 +305,27 @@ func _test_overlapping_stuns_preserve_later_expiry() -> void:
 	SimulationClock.reset(2000)
 	soldier.apply_grenade_stun(5.0)
 	_assert("later stun extends recovery", soldier.stunned_until_msec == 7000)
+
+
+func _test_corner_shot_geometry() -> void:
+	var shot := AuthoritativeSyncClass.combat_shot_from_payload({
+		"fired": true,
+		"cornerPeek": true,
+		"peekSide": CoverSystem.PeekSide.LEFT,
+		"cornerCell": {"x": 20, "y": 32},
+		"cornerPeekFrom": {"x": 19, "y": 31},
+		"cornerPeekTo": {"x": 23, "y": 31},
+	})
+	_assert(
+		"corner shot retains authoritative side and shifted tracer endpoints",
+		shot.corner_peek and shot.peek_side == CoverSystem.PeekSide.LEFT
+		and shot.corner_cell == Vector2i(20, 32)
+		and shot.corner_peek_from == Vector2i(19, 31)
+		and shot.corner_peek_to == Vector2i(23, 31),
+	)
+	var old_shot := AuthoritativeSyncClass.combat_shot_from_payload({"fired": true})
+	_assert(
+		"old shot packets do not create fake shifted endpoints",
+		old_shot.corner_peek_from == Vector2i(-999, -999)
+		and old_shot.corner_peek_to == Vector2i(-999, -999),
+	)

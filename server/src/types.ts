@@ -296,6 +296,8 @@ export interface CombatShotPayload {
   cornerPeek: boolean;
   peekSide: number;
   cornerCell: Vec2i;
+  cornerPeekFrom?: Vec2i;
+  cornerPeekTo?: Vec2i;
   hitFinal: number;
   killChance: number;
   ammoCurrent: number;

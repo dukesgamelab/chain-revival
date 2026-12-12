@@ -4291,24 +4291,21 @@ func _finalize_shot_result(
 					if target != null
 					else Vector2i(-999, -999)
 				)
-				var fire_corner := CoverSystem.presentation_corner_result(
-					shooter.grid_position,
-					shooter.facing_direction,
-					result.corner_peek,
-					result.peek_side,
-					result.corner_cell,
-					fire_aim,
-					_map_data,
-				)
+				var side := result.peek_side
+				var corner_cell := result.corner_cell
+				if result.corner_peek_from.x <= -999 or side == CoverSystem.PeekSide.NONE:
+					## Unshifted shots and older replays still infer the original pose locally.
+					var fire_corner := CoverSystem.presentation_corner_result(
+						shooter.grid_position, shooter.facing_direction, result.corner_peek,
+						result.peek_side, result.corner_cell, fire_aim, _map_data,
+					)
+					side = fire_corner.peek_side
+					corner_cell = fire_corner.corner_cell
 				shooter_view.play_fire(
-					shooter.position_state,
-					shooter.facing_direction,
-					fire_corner.peek_side,
-					fire_aim,
-					fire_corner.corner_cell,
+					shooter.position_state, shooter.facing_direction, side, fire_aim, corner_cell,
 				)
 		if target != null:
-			_spawn_shot_tracers(shooter, target, maxi(result.tracer_count, 1))
+			_spawn_shot_tracers(shooter, target, maxi(result.tracer_count, 1), result)
 			result.messages.append("Tracer created")
 		if _tutorial_controller != null and shooter != null:
 			_tutorial_controller.notify_soldier_fired(shooter.soldier_id)
@@ -4334,10 +4331,16 @@ func _finalize_shot_result(
 	return lines
 
 
-func _spawn_shot_tracers(shooter: SoldierState, target: SoldierState, count: int) -> void:
+func _spawn_shot_tracers(
+	shooter: SoldierState, target: SoldierState, count: int, shot: CombatShotResult
+) -> void:
 	## Visual/audio only: stagger rounds within a burst (~0.04s). Hit resolution is one roll.
 	var from_world := _get_soldier_tracer_point(shooter)
 	var to_world := _get_soldier_tracer_point(target)
+	if shot.corner_peek_from.x > -999:
+		from_world = IsometricGrid.soldier_aim_point(shot.corner_peek_from)
+	if shot.corner_peek_to.x > -999:
+		to_world = IsometricGrid.soldier_aim_point(shot.corner_peek_to)
 	var interval := GameplayPolicies.hit.burst_round_interval_sec
 	for i in range(count):
 		var jitter := Vector2(randf_range(-2.0, 2.0), randf_range(-2.0, 2.0))

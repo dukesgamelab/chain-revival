@@ -331,7 +331,9 @@ static func combat_shot_from_payload(raw: Dictionary) -> CombatShotResultClass:
 	shot.target_id = int(raw.get("targetId", raw.get("target_id", 1)))
 	shot.corner_peek = bool(raw.get("cornerPeek", raw.get("corner_peek", false)))
 	shot.peek_side = int(raw.get("peekSide", raw.get("peek_side", 0)))
-	shot.corner_cell = _cell(raw.get("cornerCell", raw.get("corner_cell", {})))
+	shot.corner_cell = _cell(raw.get("cornerCell", raw.get("corner_cell", Vector2i(-999, -999))))
+	shot.corner_peek_from = _cell(raw.get("cornerPeekFrom", Vector2i(-999, -999)))
+	shot.corner_peek_to = _cell(raw.get("cornerPeekTo", Vector2i(-999, -999)))
 	shot.hit_final = float(raw.get("hitFinal", raw.get("hit_final", 0.0)))
 	shot.kill_chance = float(raw.get("killChance", raw.get("kill_chance", 0.0)))
 	return shot

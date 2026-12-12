@@ -52,6 +52,8 @@ export interface LosResult {
   cornerPeek: boolean;
   peekSide: number;
   cornerCell: Vec2i;
+  cornerPeekFrom?: Vec2i;
+  cornerPeekTo?: Vec2i;
 }
 
 export interface CoverResult {
@@ -609,7 +611,11 @@ export function isSpottingLineBlocked(
 // Open tiles a soldier hugging a structure corner or wall tip can lean into: beside him,
 // perpendicular to the wall, past the wall's end. Port of CoverSystem.corner_peek_cells.
 export function cornerPeekCells(cell: Vec2i, map: MapData): Vec2i[] {
-  const out: Vec2i[] = [];
+  return cornerPeekOptions(cell, map).map((option) => option.peek);
+}
+
+function cornerPeekOptions(cell: Vec2i, map: MapData): Array<{ peek: Vec2i; wall: Vec2i }> {
+  const out: Array<{ peek: Vec2i; wall: Vec2i }> = [];
   for (const o of ORTHO) {
     const wall = vec(cell.x + o.x, cell.y + o.y);
     if (!isCornerPeekBlocker(map, wall) || !isStructureCornerOrWallTip(map, wall)) {
@@ -624,9 +630,9 @@ export function cornerPeekCells(cell: Vec2i, map: MapData): Vec2i[] {
         map.isInBounds(peek)
         && !isCornerPeekBlocker(map, peek)
         && !isCornerPeekBlocker(map, vec(wall.x + p.x, wall.y + p.y))
-        && !out.some((c) => vecEq(c, peek))
+        && !out.some((option) => vecEq(option.peek, peek))
       ) {
-        out.push(peek);
+        out.push({ peek, wall });
       }
     }
   }
@@ -655,7 +661,8 @@ export function evaluate(
     return direct;
   }
   // Find the legal open squares beside each corner.
-  const fromPeeks = cornerPeekCells(from, map);
+  const fromOptions = cornerPeekOptions(from, map);
+  const fromPeeks = fromOptions.map((option) => option.peek);
   const toPeeks = cornerPeekCells(to, map);
   if (fromPeeks.length === 0) {
     return direct;
@@ -666,7 +673,7 @@ export function evaluate(
     if (!direct.cornerPeek || direct.targetUsingWallCover || direct.blockingType === "soldier") {
       return direct;
     }
-    for (const f of fromPeeks) {
+    for (const { peek: f, wall } of fromOptions) {
       if (vecEq(f, to) || map.isBlocked(f) || occupants?.some((o) => !o.isDead && vecEq(f, o.cell)) ||
           lineTouches(f, to, [from])) {
         continue;
@@ -676,8 +683,7 @@ export function evaluate(
         continue;
       }
       peek.cornerPeek = true;
-      peek.peekSide = direct.peekSide;
-      peek.cornerCell = direct.cornerCell;
+      setPeekOrigin(peek, from, f, to, wall);
       peek.shooterUsingWallCover = direct.shooterUsingWallCover;
       return peek;
     }
@@ -697,6 +703,13 @@ export function evaluate(
         continue;
       }
       peek.cornerPeek = true;
+      const shooterOption = fromOptions.find((option) => vecEq(option.peek, f));
+      if (shooterOption) {
+        setPeekOrigin(peek, from, f, t, shooterOption.wall);
+      }
+      if (!vecEq(t, to)) {
+        peek.cornerPeekTo = { ...t };
+      }
       // A target leaning out of a corner is only half exposed.
       if (!vecEq(t, to) && peek.coverType === COVER_NONE) {
         peek.coverType = COVER_MODERATE;
@@ -706,6 +719,15 @@ export function evaluate(
     }
   }
   return direct;
+}
+
+function setPeekOrigin(result: LosResult, standing: Vec2i, from: Vec2i, to: Vec2i, wall: Vec2i): void {
+  result.cornerPeekFrom = { ...from };
+  result.cornerCell = { ...wall };
+  result.peekSide = peekSideFromCross(
+    vec(wall.x - standing.x, wall.y - standing.y),
+    vec(to.x - from.x, to.y - from.y),
+  );
 }
 
 function evaluateDirect(

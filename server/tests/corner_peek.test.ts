@@ -35,7 +35,13 @@ test("corner to corner: soldiers at both ends of a wall can trade fire", () => {
   assert.notEqual(ab.status, LOS_BLOCKED);
   assert.equal(ab.targetUsingWallCover, false);
   assert.equal(ab.coverType, COVER_MODERATE, "target leaning out is half exposed");
-  assert.notEqual(evaluate(b, a, map, occ).status, LOS_BLOCKED);
+  assert.ok(ab.cornerPeekFrom || ab.cornerPeekTo, "the winning shifted endpoints are retained");
+  const ba = evaluate(b, a, map, occ);
+  assert.notEqual(ba.status, LOS_BLOCKED);
+  assert.ok(ba.cornerPeekFrom || ba.cornerPeekTo);
+  for (const peek of [ab, ba]) {
+    if (peek.cornerPeekFrom) assert.notEqual(peek.peekSide, 0);
+  }
 });
 
 test("corner hugger facing away stays protected", () => {
@@ -139,6 +145,9 @@ test("Farm Fight: a single corner shooter can fire at an exposed target", () => 
   assert.equal(shot.fired, true);
   assert.equal(shot.cornerPeek, true);
   assert.deepEqual(shot.cornerCell, vec(20, 32));
+  assert.deepEqual(shot.cornerPeekFrom, farmPeek);
+  assert.equal(shot.cornerPeekTo, undefined, "exposed target never leans");
+  assert.notEqual(shot.peekSide, 0);
   assert.deepEqual(a.gridPosition, farmCorner, "a peek does not move the soldier");
 });
 
